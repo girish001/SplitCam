@@ -67,13 +67,15 @@ internal fun canonicalImportExtension(details: ImportDetails): String? {
             "video/3gpp" -> ".3gp"
             "video/avi", "video/x-msvideo" -> ".avi"
             "video/quicktime" -> ".mov"
+            "video/mpeg" -> ".mpeg"
+            "video/3gpp2" -> ".3g2"
             else -> null
         }
     }
 
     val extension = details.displayName.substringAfterLast('.', "").lowercase(Locale.US)
     return when {
-        details.isVideo && extension in setOf("mp4", "mkv", "webm", "3gp", "avi", "mov") -> ".$extension"
+        details.isVideo && extension in setOf("mp4", "mkv", "webm", "3gp", "3g2", "avi", "mov", "mpeg", "mpg") -> ".$extension"
         !details.isVideo && extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif") ->
             if (extension == "jpeg") ".jpg" else ".$extension"
         else -> null
