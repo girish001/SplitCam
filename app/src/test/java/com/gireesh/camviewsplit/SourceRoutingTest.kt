@@ -599,10 +599,10 @@ class SourceRoutingTest {
             viewportHeightPx = 960f
         )
 
-        // A landscape source in a narrower viewport must shrink horizontally for FIT
-        // and expand horizontally for FILL; the vertical axis remains unchanged.
-        assertEquals(0.6328f, fitParams.scaleX, 0.01f)
-        assertEquals(1.0f, fitParams.scaleY, 0.01f)
+        // The PlayerView base mapping fills the viewport; FIT reduces the excess
+        // vertical dimension for landscape content, while FILL crops by expanding X.
+        assertEquals(1.0f, fitParams.scaleX, 0.01f)
+        assertEquals(0.6328f, fitParams.scaleY, 0.01f)
         assertEquals(1.0f, fillParams.scaleY, 0.01f)
         assertTrue(fillParams.scaleX > fitParams.scaleX)
 
@@ -618,8 +618,8 @@ class SourceRoutingTest {
             viewportWidthPx = 1080f,
             viewportHeightPx = 960f
         )
-        assertEquals(1.0f, portraitFit.scaleX, 0.01f)
-        assertEquals(0.5f, portraitFit.scaleY, 0.01f)
+        assertEquals(0.5f, portraitFit.scaleX, 0.01f)
+        assertEquals(1.0f, portraitFit.scaleY, 0.01f)
         assertEquals(1.0f, portraitFill.scaleX, 0.01f)
         assertEquals(2.0f, portraitFill.scaleY, 0.01f)
     }
