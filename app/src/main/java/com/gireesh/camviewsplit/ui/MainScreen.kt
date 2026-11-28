@@ -761,6 +761,14 @@ fun MainScreen() {
                                                             secondaryCameraUri = secondaryCameraUri
                                                         )
                                                         val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER))
+                                                        if (!resolved.isValid || resolved.topUri == null && resolved.bottomUri == null) {
+                                                            scope.launch {
+                                                                snackbarHostState.showSnackbar(
+                                                                    resolved.errorMessage ?: "Camera recording finished, but no valid video source was produced."
+                                                                )
+                                                            }
+                                                            return@startVideoRecording
+                                                        }
 
                                                         scope.launch {
                                                             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
@@ -792,6 +800,14 @@ fun MainScreen() {
                                                                                 lastExportedVideoUri = savedUri
                                                                                 selectedVideo = newItem
                                                                                 snackbarHostState.showSnackbar(message)
+                                                                            }
+                                                                        } else {
+                                                                            // Keep the successful export in app-specific Movies storage and
+                                                                            // tell the user exactly where it is; never silently lose the result.
+                                                                            withContext(Dispatchers.Main) {
+                                                                                snackbarHostState.showSnackbar(
+                                                                                    "Video was created but Gallery save failed. File retained at: " + exportedFile.absolutePath
+                                                                                )
                                                                             }
                                                                         }
                                                                     }
