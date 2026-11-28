@@ -92,14 +92,20 @@ fun SocialWebView(
 
     // Visible Popup WebView Dialog State
     var popupWebViewState by remember { mutableStateOf<WebView?>(null) }
+    val currentIsRecording by androidx.compose.runtime.rememberUpdatedState(isRecording)
 
-    // Pause WebView HTML5 playback during camera recording for audio isolation
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            webViewInstance?.evaluateJavascript(
-                "document.querySelectorAll('video, audio').forEach(function(m){ m.pause(); });",
-                null
-            )
+    // Pause both the main and popup WebViews during recording. Requiring a user gesture
+    // also prevents media from silently autoplaying in a WebView created mid-recording.
+    LaunchedEffect(isRecording, webViewInstance, popupWebViewState) {
+        val playbackPolicy = isRecording
+        listOfNotNull(webViewInstance, popupWebViewState).forEach { view ->
+            view.settings.mediaPlaybackRequiresUserGesture = playbackPolicy
+            if (playbackPolicy) {
+                view.evaluateJavascript(
+                    "document.querySelectorAll('video, audio').forEach(function(m){ m.pause(); m.muted = true; });",
+                    null
+                )
+            }
         }
     }
 
@@ -232,7 +238,7 @@ fun SocialWebView(
                                 domStorageEnabled = true
                                 allowFileAccess = false
                                 allowContentAccess = false
-                                mediaPlaybackRequiresUserGesture = false
+                                mediaPlaybackRequiresUserGesture = isRecording
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
                                 setSupportMultipleWindows(true)
@@ -257,6 +263,7 @@ fun SocialWebView(
                                         settings.apply {
                                             javaScriptEnabled = true
                                             domStorageEnabled = true
+                                            mediaPlaybackRequiresUserGesture = currentIsRecording
                                             setSupportMultipleWindows(true)
                                             userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
                                         }
@@ -282,6 +289,12 @@ fun SocialWebView(
                                     transport.webView = popupWebView
                                     resultMsg.sendToTarget()
                                     popupWebViewState = popupWebView
+                                    if (currentIsRecording) {
+                                        popupWebView.evaluateJavascript(
+                                            "document.querySelectorAll('video, audio').forEach(function(m){ m.pause(); m.muted = true; });",
+                                            null
+                                        )
+                                    }
                                     return true
                                 }
                             }
