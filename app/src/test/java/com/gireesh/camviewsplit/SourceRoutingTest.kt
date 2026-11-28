@@ -159,6 +159,32 @@ class SourceRoutingTest {
     }
 
     @Test
+    fun testSocialViewerModeEffectiveConfigResolver() {
+        // User has a saved bottom camera or gallery source from Composition Mode
+        val configWithStaleBottom = DualVideoCompositionConfig(
+            topState = VideoSectionState(source = VideoSource.LiveCameraFront),
+            bottomState = VideoSectionState(source = VideoSource.LiveCameraRear)
+        )
+
+        val mockCameraUri = mock(android.net.Uri::class.java)
+        val recordingSession = RecordingSession(
+            topSource = VideoSource.LiveCameraFront,
+            bottomSource = VideoSource.None, // Effective bottom source in Social Viewer mode is None
+            primaryCameraUri = mockCameraUri
+        )
+
+        val resolved = CompositionSourceResolver.resolve(
+            config = configWithStaleBottom,
+            recordingSession = recordingSession,
+            isSocialViewerMode = true
+        )
+
+        assertTrue(resolved.isValid)
+        assertEquals(mockCameraUri, resolved.topUri)
+        assertNull(resolved.bottomUri) // Bottom URI is None, so single top mode export is used!
+    }
+
+    @Test
     fun testLocalVideoPlaylistNavigationAndDuplicates() {
         val mockUri1 = mock(android.net.Uri::class.java)
         val mockUri2 = mock(android.net.Uri::class.java)

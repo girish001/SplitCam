@@ -402,18 +402,30 @@ fun MainScreen() {
                         is DeleteResult.PermissionRequiredApi29 -> {
                             pendingDeleteItem = item
                             isApi30ConsentFlow = false
-                            isConsentLaunched = true
-                            deleteConsentLauncher.launch(
-                                IntentSenderRequest.Builder(res.intentSender).build()
-                            )
+                            try {
+                                deleteConsentLauncher.launch(
+                                    IntentSenderRequest.Builder(res.intentSender).build()
+                                )
+                                isConsentLaunched = true
+                            } catch (e: Exception) {
+                                isConsentLaunched = false
+                                pendingDeleteItem = null
+                                snackbarHostState.showSnackbar("Could not delete media. Please try again.")
+                            }
                         }
                         is DeleteResult.PermissionRequiredApi30 -> {
                             pendingDeleteItem = item
                             isApi30ConsentFlow = true
-                            isConsentLaunched = true
-                            deleteConsentLauncher.launch(
-                                IntentSenderRequest.Builder(res.intentSender).build()
-                            )
+                            try {
+                                deleteConsentLauncher.launch(
+                                    IntentSenderRequest.Builder(res.intentSender).build()
+                                )
+                                isConsentLaunched = true
+                            } catch (e: Exception) {
+                                isConsentLaunched = false
+                                pendingDeleteItem = null
+                                snackbarHostState.showSnackbar("Could not delete media. Please try again.")
+                            }
                         }
                         is DeleteResult.Failed -> {
                             snackbarHostState.showSnackbar("Could not delete media. Please try again.")
@@ -781,12 +793,12 @@ fun MainScreen() {
                                                 cameraCaptureManager.startVideoRecording(
                                                     onSuccess = { primaryCameraUri, secondaryCameraUri ->
                                                         sessionCameraRecordings = RecordingSession(
-                                                            topSource = config.topState.source,
-                                                            bottomSource = config.bottomState.source,
+                                                            topSource = effectiveConfig.topState.source,
+                                                            bottomSource = effectiveBottomSource,
                                                             primaryCameraUri = primaryCameraUri,
                                                             secondaryCameraUri = secondaryCameraUri
                                                         )
-                                                        val resolved = CompositionSourceResolver.resolve(config, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER))
+                                                        val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER))
 
                                                         scope.launch {
                                                             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
@@ -797,7 +809,7 @@ fun MainScreen() {
                                                             dualVideoComposer.exportComposition(
                                                                 topVideoUri = resolved.topUri,
                                                                 bottomVideoUri = resolved.bottomUri,
-                                                                config = config,
+                                                                config = effectiveConfig,
                                                                 outputFile = cleanOutputFile,
                                                                 onSuccess = { exportedFile ->
                                                                     scope.launch(Dispatchers.IO) {
