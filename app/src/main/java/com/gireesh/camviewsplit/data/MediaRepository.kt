@@ -176,7 +176,7 @@ class MediaRepository(private val context: Context) {
                     }
                 }
 
-                if (targetFile != null && targetFile.exists() && targetFile.length() > 0) {
+                if (targetFile.exists() && targetFile.length() > 0) {
                     val fileUri = Uri.fromFile(targetFile)
                     var duration = 0L
                     if (detectedIsVideo) {
@@ -193,7 +193,7 @@ class MediaRepository(private val context: Context) {
                     )
                     newItems.add(item)
                 } else {
-                    if (targetFile != null && targetFile.exists()) targetFile.delete()
+                    if (targetFile.exists()) targetFile.delete()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -290,11 +290,17 @@ class MediaRepository(private val context: Context) {
             return@withContext false
         }
 
-        // Positively query MediaStore by Uri to verify whether the row still exists
+        val projectionColumn = if (item.isVideo) {
+            MediaStore.Video.Media._ID
+        } else {
+            MediaStore.Images.Media._ID
+        }
+
+        // Positively query MediaStore by Uri to verify whether the item still exists
         val isConfirmedDeleted = try {
             context.contentResolver.query(
                 uri,
-                arrayOf(MediaStore.Video.Media._ID),
+                arrayOf(projectionColumn),
                 null,
                 null,
                 null
