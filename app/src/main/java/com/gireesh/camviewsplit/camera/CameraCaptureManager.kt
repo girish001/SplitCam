@@ -61,6 +61,8 @@ class CameraCaptureManager(
 
     private var primaryRecording: Recording? = null
     private var secondaryRecording: Recording? = null
+    private var recordingInProgress = false
+    private var releaseRequested = false
     private var timerJob: Job? = null
 
     private val _isRecording = MutableStateFlow(false)
@@ -174,6 +176,12 @@ class CameraCaptureManager(
         bottomPreviewView: PreviewView?
     ) {
         val provider = cameraProvider ?: return
+
+        // Rebinding/unbinding while CameraX is finalizing a recording can truncate the file.
+        if (recordingInProgress) {
+            _errorMessage.value = "Please wait for the current recording to finish before changing camera sources."
+            return
+        }
 
         val hasCameraPerm = ContextCompat.checkSelfPermission(
             context,
@@ -360,10 +368,13 @@ class CameraCaptureManager(
             return
         }
 
-        if (primaryRecording != null || _isRecording.value) {
+        if (recordingInProgress || primaryRecording != null || secondaryRecording != null) {
+            onError("A camera recording is still starting, recording, or finalizing.")
             return
         }
 
+        releaseRequested = false
+        recordingInProgress = true
         val isDual = secondaryVideoCapture != null
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
@@ -380,6 +391,11 @@ class CameraCaptureManager(
                 try { secondaryRecording?.close() } catch (_: Exception) {}
                 primaryRecording = null
                 secondaryRecording = null
+                recordingInProgress = false
+
+                if (releaseRequested) {
+                    releaseCameraBindings()
+                }
 
                 if (coordinator.markCallbackDelivered()) {
                     if (coordinator.isSuccessful) {
@@ -470,19 +486,38 @@ class CameraCaptureManager(
         }
     }
 
+    /**
+     * Requests teardown without invalidating CameraX Recording handles before their
+     * VideoRecordEvent.Finalize callbacks arrive. This also covers STARTING, where
+     * _isRecording has not become true yet.
+     */
     fun release() {
-        if (_isRecording.value) {
+        if (recordingInProgress || primaryRecording != null || secondaryRecording != null) {
+            releaseRequested = true
             stopVideoRecording()
+            return
         }
+        releaseCameraBindings()
+    }
+
+    private fun releaseCameraBindings() {
         stopTimer()
         try {
             cameraProvider?.unbindAll()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "Camera unbind during release failed", e)
+        }
         primaryCamera = null
         secondaryCamera = null
+        primaryPreview = null
+        secondaryPreview = null
         imageCapture = null
+        primaryVideoCapture = null
+        secondaryVideoCapture = null
         primaryRecording = null
         secondaryRecording = null
+        recordingInProgress = false
+        releaseRequested = false
         _isPhotoCaptureAvailable.value = false
         _isRecording.value = false
     }
