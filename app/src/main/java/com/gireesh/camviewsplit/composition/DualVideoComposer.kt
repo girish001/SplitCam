@@ -41,8 +41,12 @@ class DualVideoComposer(
 ) {
     private val TAG = "DualVideoComposer"
 
+    private val exportLock = Any()
     private var activeTransformer: Transformer? = null
     private var progressJob: Job? = null
+    private var exportSessionId = 0L
+    private var exportInProgress = false
+    private var cancellationRequested = false
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
@@ -71,13 +75,23 @@ class DualVideoComposer(
         onSuccess: (File) -> Unit,
         onError: (String) -> Unit
     ) {
-        if (_isExporting.value) {
-            onError("Export is already in progress.")
+        if (topVideoUri == null && bottomVideoUri == null) {
+            onError("No video sources selected for composition.")
             return
         }
 
-        if (topVideoUri == null && bottomVideoUri == null) {
-            onError("No video sources selected for composition.")
+        val sessionId = synchronized(exportLock) {
+            if (exportInProgress) {
+                null
+            } else {
+                exportInProgress = true
+                cancellationRequested = false
+                exportSessionId += 1L
+                exportSessionId
+            }
+        }
+        if (sessionId == null) {
+            onError("Export is already in progress or finalizing.")
             return
         }
 
@@ -87,11 +101,25 @@ class DualVideoComposer(
         scope.launch {
             var isCallbackDelivered = false
 
+            fun isSessionCancelled(): Boolean = synchronized(exportLock) {
+                exportSessionId != sessionId || cancellationRequested
+            }
+
+            fun finishSession(): Boolean = synchronized(exportLock) {
+                if (exportSessionId != sessionId || !exportInProgress) {
+                    false
+                } else {
+                    exportInProgress = false
+                    cancellationRequested = false
+                    activeTransformer = null
+                    true
+                }
+            }
+
             fun deliverError(msg: String) {
-                if (!isCallbackDelivered) {
+                if (!isCallbackDelivered && finishSession()) {
                     isCallbackDelivered = true
                     _isExporting.value = false
-                    activeTransformer = null
                     stopProgressTracking()
                     if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
                     _errorMessage.value = msg
@@ -100,11 +128,18 @@ class DualVideoComposer(
             }
 
             fun deliverSuccess() {
-                if (!isCallbackDelivered) {
-                    isCallbackDelivered = true
-                    _isExporting.value = false
-                    activeTransformer = null
-                    stopProgressTracking()
+                if (isCallbackDelivered) return
+                val wasCancelled = isSessionCancelled()
+                if (!finishSession()) return
+                isCallbackDelivered = true
+                _isExporting.value = false
+                stopProgressTracking()
+                if (wasCancelled) {
+                    if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
+                    val message = "Export cancelled."
+                    _errorMessage.value = message
+                    scope.launch(Dispatchers.Main) { onError(message) }
+                } else {
                     scope.launch(Dispatchers.Main) { onSuccess(outputFile) }
                 }
             }
@@ -235,11 +270,20 @@ class DualVideoComposer(
                     .addListener(listener)
                     .build()
 
-                activeTransformer = transformer
-
-                withContext(Dispatchers.Main) {
-                    transformer.start(composition, outputFile.absolutePath)
-                    startProgressTracking(transformer)
+                val cancelledBeforeStart = withContext(Dispatchers.Main) {
+                    synchronized(exportLock) {
+                        if (exportSessionId != sessionId || cancellationRequested) {
+                            true
+                        } else {
+                            activeTransformer = transformer
+                            transformer.start(composition, outputFile.absolutePath)
+                            startProgressTracking(transformer)
+                            false
+                        }
+                    }
+                }
+                if (cancelledBeforeStart) {
+                    deliverError("Export cancelled.")
                 }
 
             } catch (e: Exception) {
@@ -249,11 +293,19 @@ class DualVideoComposer(
         }
     }
 
+    /**
+     * Requests cancellation but keeps the export reserved until Media3 reports a terminal
+     * callback. A second export cannot start while Transformer is still cleaning up.
+     */
     fun cancelExport() {
-        activeTransformer?.cancel()
-        activeTransformer = null
-        _isExporting.value = false
-        stopProgressTracking()
+        val transformer = synchronized(exportLock) {
+            if (!exportInProgress) return
+            cancellationRequested = true
+            activeTransformer
+        }
+        // If preparation is still running, the export coroutine observes the request
+        // immediately before Transformer.start() and terminates without starting it.
+        transformer?.cancel()
     }
 
     private fun startProgressTracking(transformer: Transformer) {
