@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -188,6 +190,30 @@ fun SocialWebView(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
+                    onClick = { webViewInstance?.zoomOut() },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomOut,
+                        contentDescription = "Zoom out reels",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { webViewInstance?.zoomIn() },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomIn,
+                        contentDescription = "Zoom in reels",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                IconButton(
                     onClick = { webViewInstance?.reload() },
                     modifier = Modifier.size(28.dp)
                 ) {
@@ -280,9 +306,14 @@ fun SocialWebView(
                                 allowContentAccess = false
                                 mediaPlaybackRequiresUserGesture = isRecording
                                 useWideViewPort = true
-                                loadWithOverviewMode = true
+                                loadWithOverviewMode = false
+                                setSupportZoom(true)
+                                builtInZoomControls = true
+                                displayZoomControls = false
+                                javaScriptCanOpenWindowsAutomatically = true
                                 setSupportMultipleWindows(true)
-                                userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
+                                // Keep Android System WebView's current UA. A hard-coded
+                                // obsolete Chrome version causes modern login challenges.
                             }
 
                             val cookieMgr = CookieManager.getInstance()
@@ -304,8 +335,13 @@ fun SocialWebView(
                                             javaScriptEnabled = true
                                             domStorageEnabled = true
                                             mediaPlaybackRequiresUserGesture = currentIsRecording
+                                            useWideViewPort = true
+                                            setSupportZoom(true)
+                                            builtInZoomControls = true
+                                            displayZoomControls = false
+                                            javaScriptCanOpenWindowsAutomatically = true
                                             setSupportMultipleWindows(true)
-                                            userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36"
+                                            // Use the current System WebView UA for login compatibility.
                                         }
 
                                         val popupCookieMgr = CookieManager.getInstance()
