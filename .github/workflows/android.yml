@@ -28,3 +28,6 @@ jobs:
 
     - name: Build Debug APK
       run: ./gradlew assembleDebug --stacktrace
+
+    - name: Run Android Lint
+      run: ./gradlew lintDebug --stacktrace

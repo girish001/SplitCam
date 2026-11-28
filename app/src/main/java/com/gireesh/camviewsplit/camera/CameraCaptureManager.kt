@@ -9,7 +9,6 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
@@ -373,6 +372,7 @@ class CameraCaptureManager(
         var secondaryResultUri: Uri? = null
         var primaryFinished = false
         var secondaryFinished = secondaryVideoCapture == null
+        var isCallbackDelivered = false
 
         fun checkBothFinished() {
             if (primaryFinished && secondaryFinished) {
@@ -383,12 +383,15 @@ class CameraCaptureManager(
                 primaryRecording = null
                 secondaryRecording = null
 
-                if (primaryResultUri != null && (secondaryVideoCapture == null || secondaryResultUri != null)) {
-                    onSuccess(primaryResultUri!!, secondaryResultUri)
-                } else {
-                    if (primaryFile.exists()) primaryFile.delete()
-                    if (secondaryFile.exists()) secondaryFile.delete()
-                    onError("Dual camera recording failed: one or more camera streams failed to record.")
+                if (!isCallbackDelivered) {
+                    isCallbackDelivered = true
+                    if (primaryResultUri != null && (secondaryVideoCapture == null || secondaryResultUri != null)) {
+                        onSuccess(primaryResultUri!!, secondaryResultUri)
+                    } else {
+                        if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
+                        if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
+                        onError("Dual camera recording failed: one or more camera streams failed to record.")
+                    }
                 }
             }
         }
@@ -439,15 +442,19 @@ class CameraCaptureManager(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start camera recording", e)
+            stopTimer()
+            _isRecording.value = false
+
+            // Asynchronously stop active primary recording and let Finalize callback handle cleanup safely
             try { primaryRecording?.stop() } catch (_: Exception) {}
             try { secondaryRecording?.stop() } catch (_: Exception) {}
-            if (primaryFile.exists()) primaryFile.delete()
-            if (secondaryFile.exists()) secondaryFile.delete()
-            _isRecording.value = false
-            primaryRecording = null
-            secondaryRecording = null
-            stopTimer()
-            onError("Failed to start recording: ${e.localizedMessage}")
+
+            if (!isCallbackDelivered) {
+                isCallbackDelivered = true
+                if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
+                if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
+                onError("Failed to start recording: ${e.localizedMessage}")
+            }
         }
     }
 
