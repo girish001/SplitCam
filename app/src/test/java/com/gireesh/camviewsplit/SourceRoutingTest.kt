@@ -599,8 +599,29 @@ class SourceRoutingTest {
             viewportHeightPx = 960f
         )
 
-        assertTrue(fillParams.scaleX >= fitParams.scaleX)
-        assertTrue(fillParams.scaleY >= fitParams.scaleY)
+        // A landscape source in a narrower viewport must shrink horizontally for FIT
+        // and expand horizontally for FILL; the vertical axis remains unchanged.
+        assertEquals(0.6328f, fitParams.scaleX, 0.01f)
+        assertEquals(1.0f, fitParams.scaleY, 0.01f)
+        assertEquals(1.0f, fillParams.scaleY, 0.01f)
+        assertTrue(fillParams.scaleX > fitParams.scaleX)
+
+        val portraitFit = CompositionTransformEngine.calculateTransform(
+            sectionState = fitState,
+            sourceDimensions = SourceVideoDimensions(1080, 1920, 0),
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+        val portraitFill = CompositionTransformEngine.calculateTransform(
+            sectionState = fillState,
+            sourceDimensions = SourceVideoDimensions(1080, 1920, 0),
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+        assertEquals(1.0f, portraitFit.scaleX, 0.01f)
+        assertEquals(0.5f, portraitFit.scaleY, 0.01f)
+        assertEquals(1.0f, portraitFill.scaleX, 0.01f)
+        assertEquals(2.0f, portraitFill.scaleY, 0.01f)
     }
 
     @Test
