@@ -61,12 +61,11 @@ android {
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
             } else {
-                logger.warn("RELEASE SIGNING CONFIGURATION NOTICE: Production release keystore credentials missing (${missingConfigs.joinToString(", ")}); using debug signing for local/CI verification build.")
-                val debugSigning = signingConfigs.getByName("debug")
-                storeFile = debugSigning.storeFile
-                storePassword = debugSigning.storePassword
-                this.keyAlias = debugSigning.keyAlias
-                this.keyPassword = debugSigning.keyPassword
+                // Never sign a production release with the debug certificate.
+                logger.lifecycle(
+                    "RELEASE SIGNING NOT CONFIGURED: missing ${missingConfigs.joinToString(", ")}. " +
+                        "Release APK will be unsigned for CI/local verification only."
+                )
             }
         }
     }
@@ -77,7 +76,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile?.exists() == true }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
