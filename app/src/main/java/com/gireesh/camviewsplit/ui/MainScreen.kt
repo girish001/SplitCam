@@ -326,6 +326,13 @@ fun MainScreen() {
     val recordingDurationSeconds by cameraCaptureManager.recordingDurationSeconds.collectAsState()
     val cameraError by cameraCaptureManager.errorMessage.collectAsState()
     val isPhotoCaptureAvailable by cameraCaptureManager.isPhotoCaptureAvailable.collectAsState()
+    val isVideoCaptureAvailable by cameraCaptureManager.isVideoCaptureAvailable.collectAsState()
+    val hasAnyCameraSource =
+        effectiveConfig.topState.source is VideoSource.LiveCameraFront ||
+        effectiveConfig.topState.source is VideoSource.LiveCameraRear ||
+        effectiveBottomSource is VideoSource.LiveCameraFront ||
+        effectiveBottomSource is VideoSource.LiveCameraRear
+    val canStartCapture = !hasAnyCameraSource || isVideoCaptureAvailable
 
     val isExportingComposition by dualVideoComposer.isExporting.collectAsState()
     val exportProgress by dualVideoComposer.exportProgress.collectAsState()
@@ -714,7 +721,7 @@ fun MainScreen() {
                                                 }
 
                                                 scope.launch {
-                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
                                                     val cleanFileName = "SplitCam_CLEAN_$timestamp.mp4"
                                                     val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                                     val cleanOutputFile = File(moviesDir, cleanFileName)
@@ -802,8 +809,6 @@ fun MainScreen() {
                                                                                 snackbarHostState.showSnackbar(message)
                                                                             }
                                                                         } else {
-                                                                            // Keep the successful export in app-specific Movies storage and
-                                                                            // tell the user exactly where it is; never silently lose the result.
                                                                             withContext(Dispatchers.Main) {
                                                                                 snackbarHostState.showSnackbar(
                                                                                     "Video was created but Gallery save failed. File retained at: " + exportedFile.absolutePath
@@ -825,6 +830,7 @@ fun MainScreen() {
                                             }
                                         }
                                     },
+                                    enabled = isCameraRecording || (!isCameraRecordingStarting && !isExportingComposition && canStartCapture),
                                     shape = CircleShape,
                                     color = Color.Transparent,
                                     modifier = Modifier
