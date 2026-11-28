@@ -282,6 +282,8 @@ class SourceRoutingTest {
         assertEquals(".mp4", canonicalImportExtension(ImportDetails("video.mp4", true, true, "")))
         assertEquals(".mkv", canonicalImportExtension(ImportDetails("video.mkv", true, true, "video/x-matroska")))
         assertEquals(".mov", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/quicktime")))
+        assertEquals(".mpeg", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/mpeg")))
+        assertEquals(".3g2", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/3gpp2")))
 
         // Never label an unknown or ambiguous MIME type as a default JPEG/MP4.
         assertNull(canonicalImportExtension(ImportDetails("document.jpg", false, false, "application/pdf")))
