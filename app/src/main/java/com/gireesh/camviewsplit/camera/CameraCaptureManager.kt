@@ -63,6 +63,7 @@ class CameraCaptureManager(
     private var secondaryRecording: Recording? = null
     private var recordingInProgress = false
     private var releaseRequested = false
+    private var isReleased = false
     private var timerJob: Job? = null
 
     private val _isRecording = MutableStateFlow(false)
@@ -90,6 +91,8 @@ class CameraCaptureManager(
     fun initializeCameraProvider(onReady: () -> Unit) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
         cameraProviderFuture.addListener({
+            // The async provider future may complete after the owning screen was disposed.
+            if (isReleased) return@addListener
             try {
                 cameraProvider = cameraProviderFuture.get()
                 checkConcurrentCameraSupport()
@@ -159,6 +162,7 @@ class CameraCaptureManager(
         topPreviewView: PreviewView?,
         bottomPreviewView: PreviewView?
     ) {
+        if (isReleased) return
         if (cameraProvider == null) {
             initializeCameraProvider {
                 syncCameraSourcesInternal(lifecycleOwner, topSource, bottomSource, topPreviewView, bottomPreviewView)
@@ -363,6 +367,10 @@ class CameraCaptureManager(
         onSuccess: (primaryUri: Uri, secondaryUri: Uri?) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (isReleased) {
+            onError("Camera capture manager has already been released.")
+            return
+        }
         val primaryCapture = primaryVideoCapture ?: run {
             onError("Camera video recorder is not ready")
             return
@@ -492,6 +500,7 @@ class CameraCaptureManager(
      * _isRecording has not become true yet.
      */
     fun release() {
+        isReleased = true
         if (recordingInProgress || primaryRecording != null || secondaryRecording != null) {
             releaseRequested = true
             stopVideoRecording()
