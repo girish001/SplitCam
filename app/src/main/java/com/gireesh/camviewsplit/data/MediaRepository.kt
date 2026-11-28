@@ -176,6 +176,9 @@ class MediaRepository(private val context: Context) {
         val newItems = mutableListOf<MediaItem>()
         var failedCount = 0
 
+        val videoExts = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
+        val imageExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+
         for (uri in uris) {
             var targetFile: File? = null
             try {
@@ -186,12 +189,14 @@ class MediaRepository(private val context: Context) {
                     continue
                 }
 
-                val ext = if (details.isVideo) {
-                    if (details.displayName.contains(".")) ".${details.displayName.substringAfterLast('.')}" else ".mp4"
+                val rawExt = details.displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                val canonicalExt = if (details.isVideo) {
+                    if (rawExt in videoExts) ".$rawExt" else ".mp4"
                 } else {
-                    if (details.displayName.contains(".")) ".${details.displayName.substringAfterLast('.')}" else ".jpg"
+                    if (rawExt in imageExts) ".$rawExt" else ".jpg"
                 }
-                val filename = "import_${System.currentTimeMillis()}_${(1000..9999).random()}$ext"
+
+                val filename = "import_${System.currentTimeMillis()}_${(1000..9999).random()}$canonicalExt"
                 targetFile = File(importedDir, filename)
 
                 context.contentResolver.openInputStream(uri)?.use { input ->

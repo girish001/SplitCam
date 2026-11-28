@@ -61,7 +61,7 @@ android {
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
             } else {
-                // Fall back to debug signing if release credentials are not provided
+                logger.warn("RELEASE SIGNING CONFIGURATION NOTICE: Production release keystore credentials missing (${missingConfigs.joinToString(", ")}); using debug signing for local/CI verification build.")
                 val debugSigning = signingConfigs.getByName("debug")
                 storeFile = debugSigning.storeFile
                 storePassword = debugSigning.storePassword

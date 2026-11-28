@@ -471,14 +471,9 @@ class CameraCaptureManager(
     }
 
     fun release() {
-        try {
-            primaryRecording?.stop()
-            secondaryRecording?.stop()
-            primaryRecording?.close()
-            secondaryRecording?.close()
-        } catch (_: Exception) {}
-        primaryRecording = null
-        secondaryRecording = null
+        if (_isRecording.value) {
+            stopVideoRecording()
+        }
         stopTimer()
         try {
             cameraProvider?.unbindAll()
@@ -486,7 +481,10 @@ class CameraCaptureManager(
         primaryCamera = null
         secondaryCamera = null
         imageCapture = null
+        primaryRecording = null
+        secondaryRecording = null
         _isPhotoCaptureAvailable.value = false
+        _isRecording.value = false
     }
 
     private fun startTimer() {
