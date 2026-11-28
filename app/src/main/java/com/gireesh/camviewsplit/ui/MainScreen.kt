@@ -554,7 +554,7 @@ fun MainScreen() {
                                             title = "TOP",
                                             state = config.topState,
                                             previewView = topPreviewView,
-                                            isRecording = isCameraRecording || isExportingComposition,
+                                            isRecording = isCameraCaptureBusy || isExportingComposition,
                                             hasCameraPermission = hasCameraPermission,
                                             onRequestCameraPermissionClick = {
                                                 val perms = mutableListOf(
@@ -591,7 +591,7 @@ fun MainScreen() {
                                                 title = "BOTTOM",
                                                 state = config.bottomState,
                                                 previewView = bottomPreviewView,
-                                                isRecording = isCameraRecording || isExportingComposition,
+                                                isRecording = isCameraCaptureBusy || isExportingComposition,
                                                 hasCameraPermission = hasCameraPermission,
                                                 onRequestCameraPermissionClick = {
                                                     val perms = mutableListOf(
@@ -628,7 +628,7 @@ fun MainScreen() {
                                                 localVideoList = localVideoPlaylist,
                                                 currentLocalIndex = currentLocalVideoIndex,
                                                 isFullScreen = isFullScreenBottomViewer,
-                                                isRecording = isCameraRecording || isExportingComposition,
+                                                isRecording = isCameraCaptureBusy || isExportingComposition,
                                                 onLocalVideoListChange = { newList -> localVideoPlaylist = newList },
                                                 onLocalIndexChange = { newIdx -> currentLocalVideoIndex = newIdx },
                                                 onToggleFullScreenClick = { isFullScreenBottomViewer = !isFullScreenBottomViewer },
@@ -658,7 +658,7 @@ fun MainScreen() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // Photo Capture Button
-                                if (!isCameraRecording && !isExportingComposition) {
+                                if (!isCameraCaptureBusy && !isExportingComposition) {
                                     IconButton(
                                         onClick = {
                                             cameraCaptureManager.capturePhoto(
@@ -721,7 +721,7 @@ fun MainScreen() {
                                                 }
 
                                                 scope.launch {
-                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
+                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS_SSS", Locale.US).format(System.currentTimeMillis())
                                                     val cleanFileName = "SplitCam_CLEAN_$timestamp.mp4"
                                                     val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                                     val cleanOutputFile = File(moviesDir, cleanFileName)
@@ -778,7 +778,7 @@ fun MainScreen() {
                                                         }
 
                                                         scope.launch {
-                                                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
                                                             val cleanFileName = "SplitCam_CLEAN_$timestamp.mp4"
                                                             val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                                             val cleanOutputFile = File(moviesDir, cleanFileName)
@@ -859,7 +859,7 @@ fun MainScreen() {
                                 // Video Size / Export Settings Button
                                 IconButton(
                                     onClick = { showExportSettingsSheet = true },
-                                    enabled = !isCameraRecording && !isExportingComposition,
+                                    enabled = !isCameraCaptureBusy && !isExportingComposition,
                                     modifier = Modifier
                                         .size(52.dp)
                                         .background(DarkSurfaceElevated, CircleShape)
@@ -931,7 +931,7 @@ fun MainScreen() {
                             }
 
                             scope.launch {
-                                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
                                 val cleanFileName = "SplitCam_${customWidth}x${customHeight}_$timestamp.mp4"
                                 val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                 val cleanOutputFile = File(moviesDir, cleanFileName)
