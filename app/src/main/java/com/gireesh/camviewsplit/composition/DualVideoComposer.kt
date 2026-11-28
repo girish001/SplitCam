@@ -118,6 +118,16 @@ class DualVideoComposer(
                     CompositionTransformEngine.retrieveMediaDimensionsAsync(context, bottomVideoUri)
                 } else SourceVideoDimensions()
 
+                if (topVideoUri != null && !topDimensions.isValid) {
+                    deliverError("Top video source media format or dimensions could not be read.")
+                    return@launch
+                }
+
+                if (bottomVideoUri != null && !bottomDimensions.isValid) {
+                    deliverError("Bottom video source media format or dimensions could not be read.")
+                    return@launch
+                }
+
                 val sequences = mutableListOf<EditedMediaItemSequence>()
 
                 // Top Video Sequence

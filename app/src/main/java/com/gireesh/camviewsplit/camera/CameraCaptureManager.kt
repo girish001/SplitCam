@@ -399,12 +399,12 @@ class CameraCaptureManager(
         ) == PackageManager.PERMISSION_GRANTED &&
                 context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
 
-        var primaryPrep = primaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(primaryFile).build())
-        if (hasAudio) {
-            try { primaryPrep = primaryPrep.withAudioEnabled() } catch (_: Exception) {}
-        }
-
         try {
+            var primaryPrep = primaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(primaryFile).build())
+            if (hasAudio) {
+                try { primaryPrep = primaryPrep.withAudioEnabled() } catch (_: Exception) {}
+            }
+
             primaryRecording = primaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
                 when (event) {
                     is VideoRecordEvent.Start -> {
@@ -420,35 +420,40 @@ class CameraCaptureManager(
                     }
                 }
             }
-
-            val secondaryCapture = secondaryVideoCapture
-            if (secondaryCapture != null) {
-                val secondaryPrep = secondaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(secondaryFile).build())
-                try {
-                    secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
-                        when (event) {
-                            is VideoRecordEvent.Start -> {
-                                coordinator.onSecondaryStartSuccess()
-                            }
-                            is VideoRecordEvent.Finalize -> {
-                                val uri = if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) Uri.fromFile(secondaryFile) else null
-                                coordinator.onSecondaryFinalized(uri, event.hasError() || uri == null)
-                                checkCoordinatorTerminal()
-                            }
-                        }
-                    }
-                } catch (secEx: Exception) {
-                    Log.e(TAG, "Secondary camera recording start failed", secEx)
-                    coordinator.onSecondaryStartFailure()
-                    try { primaryRecording?.stop() } catch (_: Exception) {}
-                    checkCoordinatorTerminal()
-                }
-            }
         } catch (e: Exception) {
-            Log.e(TAG, "Primary camera recording start failed", e)
+            Log.e(TAG, "Primary camera prepare/start failed", e)
             coordinator.onPrimaryStartFailure()
             if (isDual) coordinator.onSecondaryStartFailure()
             checkCoordinatorTerminal()
+            return
+        }
+
+        val secondaryCapture = secondaryVideoCapture
+        if (secondaryCapture != null) {
+            try {
+                var secondaryPrep = secondaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(secondaryFile).build())
+                if (hasAudio) {
+                    try { secondaryPrep = secondaryPrep.withAudioEnabled() } catch (_: Exception) {}
+                }
+
+                secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
+                    when (event) {
+                        is VideoRecordEvent.Start -> {
+                            coordinator.onSecondaryStartSuccess()
+                        }
+                        is VideoRecordEvent.Finalize -> {
+                            val uri = if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) Uri.fromFile(secondaryFile) else null
+                            coordinator.onSecondaryFinalized(uri, event.hasError() || uri == null)
+                            checkCoordinatorTerminal()
+                        }
+                    }
+                }
+            } catch (secEx: Exception) {
+                Log.e(TAG, "Secondary camera prepare/start failed", secEx)
+                coordinator.onSecondaryStartFailure()
+                try { primaryRecording?.stop() } catch (_: Exception) {}
+                checkCoordinatorTerminal()
+            }
         }
     }
 
