@@ -42,6 +42,8 @@ fun BottomVideoViewer(
     onToggleFullScreenClick: () -> Unit,
     splitRatio: Float = 0.5f,
     onSplitRatioChange: (Float) -> Unit = {},
+    viewerWidthFraction: Float = 1.0f,
+    onViewerWidthFractionChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -117,6 +119,25 @@ fun BottomVideoViewer(
                 text = "Top " + (splitRatio * 100f).toInt() + "%",
                 color = com.gireesh.camviewsplit.ui.theme.TextSecondary,
                 fontSize = 10.sp
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Viewer width " + (viewerWidthFraction * 100f).toInt() + "%",
+                color = com.gireesh.camviewsplit.ui.theme.TextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = viewerWidthFraction.coerceIn(0.40f, 1.0f),
+                onValueChange = onViewerWidthFractionChange,
+                valueRange = 0.40f..1.0f,
+                enabled = !isRecording,
+                modifier = Modifier.weight(1f).height(28.dp)
             )
         }
 
