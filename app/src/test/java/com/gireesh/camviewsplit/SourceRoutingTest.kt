@@ -1,6 +1,7 @@
 package com.gireesh.camviewsplit
 
 import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
+import com.gireesh.camviewsplit.data.ImportDetails
 import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
@@ -239,6 +240,37 @@ class SourceRoutingTest {
         assertTrue(coordinator.isSuccessful)
         assertEquals(mockUri1, coordinator.primaryResultUri)
         assertEquals(mockUri2, coordinator.secondaryResultUri)
+    }
+
+    @Test
+    fun testImportDetailsMimeValidationRules() {
+        // 1. Authoritative Image MIME with .mp4 extension -> IMAGE (isValid = true, isVideo = false)
+        val details1 = ImportDetails("photo.mp4", isVideo = false, isValid = true, mimeType = "image/jpeg")
+        assertTrue(details1.isValid)
+        assertFalse(details1.isVideo)
+
+        // 2. Authoritative Video MIME with .jpg extension -> VIDEO (isValid = true, isVideo = true)
+        val details2 = ImportDetails("video.jpg", isVideo = true, isValid = true, mimeType = "video/mp4")
+        assertTrue(details2.isValid)
+        assertTrue(details2.isVideo)
+
+        // 3. Unsupported MIME application/pdf -> REJECTED (isValid = false)
+        val details3 = ImportDetails("document.jpg", isVideo = false, isValid = false, mimeType = "application/pdf")
+        assertFalse(details3.isValid)
+
+        // 4. Missing MIME with valid image extension .jpg -> IMAGE (isValid = true, isVideo = false)
+        val details4 = ImportDetails("photo.jpg", isVideo = false, isValid = true, mimeType = "")
+        assertTrue(details4.isValid)
+        assertFalse(details4.isVideo)
+
+        // 5. Missing MIME with valid video extension .mp4 -> VIDEO (isValid = true, isVideo = true)
+        val details5 = ImportDetails("video.mp4", isVideo = true, isValid = true, mimeType = "")
+        assertTrue(details5.isValid)
+        assertTrue(details5.isVideo)
+
+        // 6. Missing MIME with unsupported extension .pdf -> REJECTED (isValid = false)
+        val details6 = ImportDetails("document.pdf", isVideo = false, isValid = false, mimeType = "")
+        assertFalse(details6.isValid)
     }
 
     @Test

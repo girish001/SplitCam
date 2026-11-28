@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 sealed class DeleteResult {
     object Success : DeleteResult()
@@ -32,7 +33,14 @@ data class ImportDetails(
     val displayName: String,
     val isVideo: Boolean,
     val isValid: Boolean,
-    val mimeType: String
+    val mimeType: String,
+    val rejectionReason: String? = null
+)
+
+data class ImportBatchResult(
+    val importedItems: List<MediaItem>,
+    val failedCount: Int,
+    val failureMessage: String
 )
 
 class MediaRepository(private val context: Context) {
@@ -164,14 +172,17 @@ class MediaRepository(private val context: Context) {
             item
         }
 
-    suspend fun importMediaUris(uris: List<Uri>): List<MediaItem> = withContext(Dispatchers.IO) {
+    suspend fun importMediaUris(uris: List<Uri>): ImportBatchResult = withContext(Dispatchers.IO) {
         val newItems = mutableListOf<MediaItem>()
+        var failedCount = 0
+
         for (uri in uris) {
             var targetFile: File? = null
             try {
                 val details = resolveUriDetails(uri)
                 if (!details.isValid) {
-                    Log.w("MediaRepository", "Skipping import of unsupported/unknown media URI: $uri")
+                    Log.w("MediaRepository", "Skipping import: ${details.rejectionReason} for URI $uri")
+                    failedCount++
                     continue
                 }
 
@@ -207,10 +218,12 @@ class MediaRepository(private val context: Context) {
                     newItems.add(item)
                 } else {
                     if (targetFile.exists()) targetFile.delete()
+                    failedCount++
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
                 if (targetFile != null && targetFile.exists()) targetFile.delete()
+                failedCount++
             }
         }
 
@@ -220,7 +233,17 @@ class MediaRepository(private val context: Context) {
             _mediaItems.value = current
         }
 
-        newItems
+        val message = when {
+            newItems.isNotEmpty() && failedCount == 0 -> "Imported ${newItems.size} items successfully."
+            newItems.isNotEmpty() && failedCount > 0 -> "Imported ${newItems.size} items (${failedCount} failed)."
+            else -> "Failed to import media files."
+        }
+
+        ImportBatchResult(
+            importedItems = newItems,
+            failedCount = failedCount,
+            failureMessage = message
+        )
     }
 
     suspend fun deleteMediaItem(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
@@ -404,7 +427,7 @@ class MediaRepository(private val context: Context) {
         val list = mutableListOf<MediaItem>()
         val files = importedDir.listFiles() ?: return emptyList()
         for (file in files) {
-            val isVideo = file.extension.lowercase() in listOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
+            val isVideo = file.extension.lowercase(Locale.US) in listOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
             val fileUri = Uri.fromFile(file)
             var duration = 0L
             if (isVideo) {
@@ -477,10 +500,16 @@ class MediaRepository(private val context: Context) {
 
     fun resolveUriDetails(uri: Uri): ImportDetails {
         var name = "imported_${System.currentTimeMillis()}"
-        var mimeType = context.contentResolver.getType(uri) ?: ""
+        var mimeType = (context.contentResolver.getType(uri) ?: "").trim().lowercase(Locale.US)
 
         try {
-            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE), null, null, null)?.use { cursor ->
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                     if (nameIdx != -1) {
@@ -490,24 +519,56 @@ class MediaRepository(private val context: Context) {
                     val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                     if (mimeIdx != -1 && mimeType.isEmpty()) {
                         val queriedMime = cursor.getString(mimeIdx)
-                        if (!queriedMime.isNullOrEmpty()) mimeType = queriedMime
+                        if (!queriedMime.isNullOrEmpty()) mimeType = queriedMime.trim().lowercase(Locale.US)
                     }
                 }
             }
         } catch (_: Exception) {}
 
-        val ext = name.substringAfterLast('.', "").lowercase()
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
 
-        val isVideoMime = mimeType.startsWith("video/") || ext in listOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
-        val isImageMime = mimeType.startsWith("image/") || ext in listOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+        val supportedImageMimes = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/heic", "image/heif")
+        val supportedVideoMimes = setOf("video/mp4", "video/x-matroska", "video/webm", "video/3gpp", "video/avi", "video/quicktime", "video/x-msvideo", "video/mpeg", "video/3gpp2")
 
-        val isValid = isVideoMime || isImageMime
+        val supportedImageExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+        val supportedVideoExts = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
+
+        val isVideo: Boolean
+        val isValid: Boolean
+        var reason: String? = null
+
+        if (mimeType.isNotEmpty()) {
+            if (mimeType in supportedVideoMimes || mimeType.startsWith("video/")) {
+                isVideo = true
+                isValid = true
+            } else if (mimeType in supportedImageMimes || mimeType.startsWith("image/")) {
+                isVideo = false
+                isValid = true
+            } else {
+                isVideo = false
+                isValid = false
+                reason = "Unsupported MIME type: $mimeType"
+            }
+        } else {
+            if (ext in supportedVideoExts) {
+                isVideo = true
+                isValid = true
+            } else if (ext in supportedImageExts) {
+                isVideo = false
+                isValid = true
+            } else {
+                isVideo = false
+                isValid = false
+                reason = "Unknown media type and unsupported extension: .$ext"
+            }
+        }
 
         return ImportDetails(
             displayName = name,
-            isVideo = isVideoMime,
+            isVideo = isVideo,
             isValid = isValid,
-            mimeType = mimeType
+            mimeType = mimeType,
+            rejectionReason = reason
         )
     }
 

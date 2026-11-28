@@ -235,8 +235,8 @@ fun MainScreen() {
                 } catch (_: Exception) {}
 
                 scope.launch {
-                    val importedItems = mediaRepository.importMediaUris(listOf(uri))
-                    val importedItem = importedItems.firstOrNull()
+                    val batchResult = mediaRepository.importMediaUris(listOf(uri))
+                    val importedItem = batchResult.importedItems.firstOrNull()
                     if (importedItem != null) {
                         val source = VideoSource.GalleryVideo(uri = importedItem.uri, displayName = importedItem.displayName)
                         if (targetSectionForPicker == "TOP") {
@@ -245,7 +245,7 @@ fun MainScreen() {
                             config = config.copy(bottomState = config.bottomState.copy(source = source))
                         }
                     } else {
-                        snackbarHostState.showSnackbar("Failed to import video.")
+                        snackbarHostState.showSnackbar(batchResult.failureMessage)
                     }
                 }
             }
@@ -858,12 +858,8 @@ fun MainScreen() {
                             },
                             onImportMedia = { uris ->
                                 scope.launch {
-                                    val imported = mediaRepository.importMediaUris(uris)
-                                    if (imported.isNotEmpty()) {
-                                        snackbarHostState.showSnackbar("Imported ${imported.size} items successfully")
-                                    } else {
-                                        snackbarHostState.showSnackbar("Failed to import media.")
-                                    }
+                                    val batchResult = mediaRepository.importMediaUris(uris)
+                                    snackbarHostState.showSnackbar(batchResult.failureMessage)
                                 }
                             },
                             onDeleteMedia = { item ->
