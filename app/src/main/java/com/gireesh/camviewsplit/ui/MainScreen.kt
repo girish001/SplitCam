@@ -321,6 +321,8 @@ fun MainScreen() {
 
     // Observing States
     val isCameraRecording by cameraCaptureManager.isRecording.collectAsState()
+    val isCameraRecordingStarting by cameraCaptureManager.isRecordingStarting.collectAsState()
+    val isCameraCaptureBusy = isCameraRecording || isCameraRecordingStarting
     val recordingDurationSeconds by cameraCaptureManager.recordingDurationSeconds.collectAsState()
     val cameraError by cameraCaptureManager.errorMessage.collectAsState()
     val isPhotoCaptureAvailable by cameraCaptureManager.isPhotoCaptureAvailable.collectAsState()
@@ -468,7 +470,7 @@ fun MainScreen() {
                     .verticalScroll(rememberScrollState())
             ) {
                     // Top Controls: Mode Selector, Layout Presets & Audio Controls
-                    if (!isCameraRecording && !isExportingComposition && selectedVideo == null && selectedPhoto == null) {
+                    if (!isCameraCaptureBusy && !isExportingComposition && selectedVideo == null && selectedPhoto == null) {
                         // Mode Selector Tab Row
                         Row(
                             modifier = Modifier
@@ -538,7 +540,7 @@ fun MainScreen() {
                                 AdjustableSplitLayout(
                                     splitRatio = config.splitRatio,
                                     onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
-                                    isRecording = isCameraRecording || isExportingComposition,
+                                    isRecording = isCameraCaptureBusy || isExportingComposition,
                                     isFullScreenBottom = isFullScreenBottomViewer,
                                     topContent = {
                                         InteractiveVideoViewport(
@@ -696,8 +698,10 @@ fun MainScreen() {
                                         }
 
                                         if (isCameraRecording) {
-                                            // Stop CameraX Recording & Export Clean Dual-Video Composition
+                                            // Stop only after CameraX confirms the recording has started.
                                             cameraCaptureManager.stopVideoRecording()
+                                        } else if (isCameraRecordingStarting) {
+                                            scope.launch { snackbarHostState.showSnackbar("Camera is starting. Please wait a moment.") }
                                         } else if (!isExportingComposition) {
                                             if (!isTopCamera && !isBottomCamera) {
                                                 // Combination 4: Gallery Video + Gallery Video (Direct Export)
@@ -817,13 +821,13 @@ fun MainScreen() {
                                             .fillMaxSize()
                                             .background(
                                                 RecRed,
-                                                if (isCameraRecording) RoundedCornerShape(12.dp) else CircleShape
+                                                if (isCameraCaptureBusy) RoundedCornerShape(12.dp) else CircleShape
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                            contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
+                                            contentDescription = if (isCameraRecording) "Stop Recording" else if (isCameraRecordingStarting) "Starting Recording" else "Record Dual Video",
                                             tint = Color.White,
                                             modifier = Modifier.size(30.dp)
                                         )
