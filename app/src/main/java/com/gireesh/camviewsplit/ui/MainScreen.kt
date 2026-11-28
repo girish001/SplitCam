@@ -19,6 +19,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.gireesh.camviewsplit.data.DeleteResult
+import com.gireesh.camviewsplit.ui.components.GallerySection
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -891,6 +892,37 @@ fun MainScreen() {
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Local Gallery Section (Captured Photos, Clean Exported Videos & Imported Media)
+                        GallerySection(
+                            mediaList = mediaList,
+                            onSelectMedia = { item ->
+                                if (item.isVideo) {
+                                    selectedVideo = item
+                                } else {
+                                    selectedPhoto = item
+                                }
+                            },
+                            onImportMedia = { uris ->
+                                scope.launch {
+                                    val imported = mediaRepository.importMediaUris(uris)
+                                    if (imported.isNotEmpty()) {
+                                        snackbarHostState.showSnackbar("Imported ${imported.size} items successfully")
+                                    } else {
+                                        snackbarHostState.showSnackbar("Failed to import media.")
+                                    }
+                                }
+                            },
+                            onDeleteMedia = { item ->
+                                performMediaDeletion(item)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(320.dp)
+                        )
+                    }
+
                         // Resolve current live/gallery top and bottom URIs for Real Output Preview & Export
                         val liveResolvedURIs = remember(config, sessionCameraRecordings, currentOperatingMode) {
                             CompositionSourceResolver.resolve(
@@ -954,10 +986,9 @@ fun MainScreen() {
                         onDismiss = { showExportSettingsSheet = false }
                     )
                 }
-                    }
-                }
+            }
 
-                // Composition Exporting Overlay Dialog / Progress Indicator
+            // Composition Exporting Overlay Dialog / Progress Indicator
                 if (isExportingComposition) {
                     Box(
                         modifier = Modifier

@@ -81,7 +81,34 @@ class DualVideoComposer(
             return
         }
 
+        _isExporting.value = true
+        _exportProgress.value = 0f
+
         scope.launch {
+            var isCallbackDelivered = false
+
+            fun deliverError(msg: String) {
+                if (!isCallbackDelivered) {
+                    isCallbackDelivered = true
+                    _isExporting.value = false
+                    activeTransformer = null
+                    stopProgressTracking()
+                    if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
+                    _errorMessage.value = msg
+                    scope.launch(Dispatchers.Main) { onError(msg) }
+                }
+            }
+
+            fun deliverSuccess() {
+                if (!isCallbackDelivered) {
+                    isCallbackDelivered = true
+                    _isExporting.value = false
+                    activeTransformer = null
+                    stopProgressTracking()
+                    scope.launch(Dispatchers.Main) { onSuccess(outputFile) }
+                }
+            }
+
             try {
                 val topDimensions = if (topVideoUri != null) {
                     CompositionTransformEngine.retrieveMediaDimensionsAsync(context, topVideoUri)
@@ -174,11 +201,11 @@ class DualVideoComposer(
 
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        _isExporting.value = false
-                        stopProgressTracking()
                         Log.d(TAG, "Dual video composition exported successfully to ${outputFile.absolutePath}")
-                        scope.launch(Dispatchers.Main) {
-                            onSuccess(outputFile)
+                        if (outputFile.exists() && outputFile.length() > 0) {
+                            deliverSuccess()
+                        } else {
+                            deliverError("Export completed but output file was empty or missing.")
                         }
                     }
 
@@ -187,14 +214,9 @@ class DualVideoComposer(
                         exportResult: ExportResult,
                         exportException: ExportException
                     ) {
-                        _isExporting.value = false
-                        stopProgressTracking()
                         val msg = exportException.localizedMessage ?: "Unknown export error"
                         Log.e(TAG, "Export failed: $msg", exportException)
-                        _errorMessage.value = msg
-                        scope.launch(Dispatchers.Main) {
-                            onError(msg)
-                        }
+                        deliverError(msg)
                     }
                 }
 
@@ -204,8 +226,6 @@ class DualVideoComposer(
                     .build()
 
                 activeTransformer = transformer
-                _isExporting.value = true
-                _exportProgress.value = 0f
 
                 withContext(Dispatchers.Main) {
                     transformer.start(composition, outputFile.absolutePath)
@@ -214,11 +234,7 @@ class DualVideoComposer(
 
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize composition export", e)
-                _isExporting.value = false
-                stopProgressTracking()
-                withContext(Dispatchers.Main) {
-                    onError("Export initialization failed: ${e.localizedMessage}")
-                }
+                deliverError("Export initialization failed: ${e.localizedMessage}")
             }
         }
     }

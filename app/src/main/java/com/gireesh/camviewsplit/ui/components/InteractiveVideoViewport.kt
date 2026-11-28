@@ -61,6 +61,7 @@ import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
 import com.gireesh.camviewsplit.ui.theme.TealAccent
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun InteractiveVideoViewport(
     title: String,
@@ -150,10 +151,20 @@ fun InteractiveVideoViewport(
                             PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
+                                resizeMode = if (state.contentScaleMode == ContentScaleMode.FILL) {
+                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                } else {
+                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
                             }
                         },
                         update = { view ->
                             view.player = exoPlayer
+                            view.resizeMode = if (state.contentScaleMode == ContentScaleMode.FILL) {
+                                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            } else {
+                                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
