@@ -445,15 +445,18 @@ class CameraCaptureManager(
             stopTimer()
             _isRecording.value = false
 
+            if (secondaryVideoCapture != null && secondaryRecording == null) {
+                secondaryFinished = true
+            }
+
             // Asynchronously stop active primary recording and let Finalize callback handle cleanup safely
             try { primaryRecording?.stop() } catch (_: Exception) {}
             try { secondaryRecording?.stop() } catch (_: Exception) {}
 
-            if (!isCallbackDelivered) {
-                isCallbackDelivered = true
-                if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
-                if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
-                onError("Failed to start recording: ${e.localizedMessage}")
+            if (!primaryFinished) {
+                // Primary Finalize callback will execute asynchronously and run checkBothFinished()
+            } else {
+                checkBothFinished()
             }
         }
     }

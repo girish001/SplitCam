@@ -150,6 +150,13 @@ fun InteractiveVideoViewport(
                     if (hasCameraPermission) {
                         AndroidView(
                             factory = { previewView },
+                            update = { view ->
+                                view.scaleType = if (state.contentScaleMode == ContentScaleMode.FILL) {
+                                    PreviewView.ScaleType.FILL_CENTER
+                                } else {
+                                    PreviewView.ScaleType.FIT_CENTER
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
