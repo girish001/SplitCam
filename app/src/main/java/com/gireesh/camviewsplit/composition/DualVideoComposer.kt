@@ -105,9 +105,13 @@ class DualVideoComposer(
                 if (exportSessionId != sessionId || !exportInProgress) {
                     false
                 } else {
-                    exportInProgress = false
-                    cancellationRequested = false
+                    // Publish the terminal state before releasing the reservation so
+                    // a new session cannot be hidden by stale cleanup from this one.
+                    _isExporting.value = false
+                    stopProgressTracking()
                     activeTransformer = null
+                    cancellationRequested = false
+                    exportInProgress = false
                     true
                 }
             }
@@ -115,8 +119,6 @@ class DualVideoComposer(
             fun deliverError(msg: String) {
                 if (!isCallbackDelivered && finishSession()) {
                     isCallbackDelivered = true
-                    _isExporting.value = false
-                    stopProgressTracking()
                     if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
                     _errorMessage.value = msg
                     scope.launch(Dispatchers.Main) { onError(msg) }
@@ -132,16 +134,16 @@ class DualVideoComposer(
                         null
                     } else {
                         val cancelled = cancellationRequested
-                        exportInProgress = false
-                        cancellationRequested = false
+                        _isExporting.value = false
+                        stopProgressTracking()
                         activeTransformer = null
+                        cancellationRequested = false
+                        exportInProgress = false
                         cancelled
                     }
                 }
                 if (wasCancelled == null) return
                 isCallbackDelivered = true
-                _isExporting.value = false
-                stopProgressTracking()
                 if (wasCancelled) {
                     if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
                     val message = "Export cancelled."
