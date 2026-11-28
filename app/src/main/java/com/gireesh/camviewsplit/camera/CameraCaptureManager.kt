@@ -458,10 +458,13 @@ class CameraCaptureManager(
         val secondaryCapture = secondaryVideoCapture
         if (secondaryCapture != null) {
             try {
-                var secondaryPrep = secondaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(secondaryFile).build())
-                if (hasAudio) {
-                    try { secondaryPrep = secondaryPrep.withAudioEnabled() } catch (_: Exception) {}
-                }
+                // The primary stream owns the single microphone track. Enabling audio on
+                // both concurrent CameraX recordings can contend for the mic and duplicate it
+                // in the final composition.
+                val secondaryPrep = secondaryCapture.output.prepareRecording(
+                    context,
+                    FileOutputOptions.Builder(secondaryFile).build()
+                )
 
                 secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
                     when (event) {
