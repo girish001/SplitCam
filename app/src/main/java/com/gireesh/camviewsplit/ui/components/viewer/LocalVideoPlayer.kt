@@ -119,21 +119,23 @@ fun LocalVideoPlayer(
     var volumeLevel by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
     var previousVolumeBeforeRecording by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
 
-    // Mute/Pause Local Video Player while camera recording is active for audio isolation
+    // Capture the pre-recording volume only once per recording transition. A track
+    // change during recording must not overwrite this snapshot with the forced mute value.
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
+        }
+    }
+
+    // Any player created or replaced during recording is immediately muted and paused.
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                previousVolumeBeforeRecording = player.volume
                 player.volume = 0f
                 player.pause()
             } else {
-                // Restore the exact volume captured before recording, unless the user muted playback.
                 player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
-                if (currentUserPlaybackIntent) {
-                    player.play()
-                } else {
-                    player.pause()
-                }
+                if (currentUserPlaybackIntent) player.play() else player.pause()
             }
         }
     }
