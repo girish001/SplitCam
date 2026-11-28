@@ -620,6 +620,17 @@ fun MainScreen() {
                                             state = config.topState,
                                             previewView = topPreviewView,
                                             isRecording = isCameraRecording || isExportingComposition,
+                                            hasCameraPermission = hasCameraPermission,
+                                            onRequestCameraPermissionClick = {
+                                                val perms = mutableListOf(
+                                                    Manifest.permission.CAMERA,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                )
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                                permissionLauncher.launch(perms.toTypedArray())
+                                            },
                                             onStateChange = { newState -> config = config.copy(topState = newState) },
                                             onSelectGalleryMediaClick = {
                                                 targetSectionForPicker = "TOP"
@@ -646,6 +657,17 @@ fun MainScreen() {
                                                 state = config.bottomState,
                                                 previewView = bottomPreviewView,
                                                 isRecording = isCameraRecording || isExportingComposition,
+                                                hasCameraPermission = hasCameraPermission,
+                                                onRequestCameraPermissionClick = {
+                                                    val perms = mutableListOf(
+                                                        Manifest.permission.CAMERA,
+                                                        Manifest.permission.RECORD_AUDIO
+                                                    )
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                        perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                                    }
+                                                    permissionLauncher.launch(perms.toTypedArray())
+                                                },
                                                 onStateChange = { newState -> config = config.copy(bottomState = newState) },
                                                 onSelectGalleryMediaClick = {
                                                     targetSectionForPicker = "BOTTOM"
