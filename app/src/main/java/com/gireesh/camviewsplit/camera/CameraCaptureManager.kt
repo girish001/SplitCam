@@ -69,6 +69,9 @@ class CameraCaptureManager(
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
+    private val _isRecordingStarting = MutableStateFlow(false)
+    val isRecordingStarting: StateFlow<Boolean> = _isRecordingStarting.asStateFlow()
+
     private val _recordingDurationSeconds = MutableStateFlow(0L)
     val recordingDurationSeconds: StateFlow<Long> = _recordingDurationSeconds.asStateFlow()
 
@@ -383,9 +386,8 @@ class CameraCaptureManager(
 
         releaseRequested = false
         recordingInProgress = true
-        // Notify the UI immediately so all bottom-viewer audio is paused before
-        // CameraX begins microphone capture, not only after its Start callback.
-        _isRecording.value = true
+        _isRecordingStarting.value = true
+        _isRecording.value = false
         val isDual = secondaryVideoCapture != null
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
@@ -398,6 +400,7 @@ class CameraCaptureManager(
             if (coordinator.isTerminated) {
                 stopTimer()
                 _isRecording.value = false
+                _isRecordingStarting.value = false
                 try { primaryRecording?.close() } catch (_: Exception) {}
                 try { secondaryRecording?.close() } catch (_: Exception) {}
                 primaryRecording = null
@@ -436,6 +439,7 @@ class CameraCaptureManager(
                 when (event) {
                     is VideoRecordEvent.Start -> {
                         coordinator.onPrimaryStartSuccess()
+                        _isRecordingStarting.value = false
                         _isRecording.value = true
                         _recordingDurationSeconds.value = 0L
                         startTimer()
@@ -450,6 +454,8 @@ class CameraCaptureManager(
         } catch (e: Exception) {
             Log.e(TAG, "Primary camera prepare/start failed", e)
             coordinator.onPrimaryStartFailure()
+            _isRecordingStarting.value = false
+            _isRecording.value = false
             if (isDual) coordinator.onSecondaryStartFailure()
             checkCoordinatorTerminal()
             return
@@ -534,6 +540,7 @@ class CameraCaptureManager(
         recordingInProgress = false
         releaseRequested = false
         _isPhotoCaptureAvailable.value = false
+        _isRecordingStarting.value = false
         _isRecording.value = false
     }
 
