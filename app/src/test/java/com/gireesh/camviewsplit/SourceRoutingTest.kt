@@ -726,7 +726,8 @@ class SourceRoutingTest {
     fun testPreviewAndExportPanEquivalence() {
         val sectionState = VideoSectionState(
             zoomScale = 1.2f,
-            panOffset = androidx.compose.ui.geometry.Offset(108f, -192f)
+            // Pan is stored as a normalized viewport fraction.
+            panOffset = androidx.compose.ui.geometry.Offset(0.1f, -0.2f)
         )
         val dims = SourceVideoDimensions(1080, 1920, 0)
 
@@ -757,6 +758,41 @@ class SourceRoutingTest {
         // Compare preview normalized pan fraction with export normalized pan fraction
         assertEquals(previewTransform.normPanX, exportTransform.normPanX, 0.001f)
         assertEquals(previewTransform.normPanY, exportTransform.normPanY, 0.001f)
+    }
+
+    @Test
+    fun testNormalizedPanIsIndependentOfPreviewAndExportViewportSize() {
+        val sectionState = VideoSectionState(
+            zoomScale = 1.4f,
+            panOffset = androidx.compose.ui.geometry.Offset(0.12f, -0.18f)
+        )
+        val dimensions = SourceVideoDimensions(1920, 1080, 0)
+
+        val phonePreview = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 360f,
+            viewportHeightPx = 320f
+        )
+        val tabletPreview = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 720f,
+            viewportHeightPx = 640f
+        )
+        val export = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+
+        assertEquals(phonePreview.normPanX, tabletPreview.normPanX, 0.0001f)
+        assertEquals(phonePreview.normPanY, tabletPreview.normPanY, 0.0001f)
+        assertEquals(phonePreview.normPanX, export.normPanX, 0.0001f)
+        assertEquals(phonePreview.normPanY, export.normPanY, 0.0001f)
+        assertEquals(phonePreview.composePanX * 2f, tabletPreview.composePanX, 0.0001f)
+        assertEquals(phonePreview.composePanY * 2f, tabletPreview.composePanY, 0.0001f)
     }
 
     @Test
