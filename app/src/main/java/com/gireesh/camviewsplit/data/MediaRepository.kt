@@ -190,10 +190,31 @@ class MediaRepository(private val context: Context) {
                 }
 
                 val rawExt = details.displayName.substringAfterLast('.', "").lowercase(Locale.US)
-                val canonicalExt = if (details.isVideo) {
-                    if (rawExt in videoExts) ".$rawExt" else ".mp4"
+                val mimeExtMap = mapOf(
+                    "image/jpeg" to ".jpg",
+                    "image/png" to ".png",
+                    "image/webp" to ".webp",
+                    "image/gif" to ".gif",
+                    "image/bmp" to ".bmp",
+                    "image/heic" to ".heic",
+                    "image/heif" to ".heif",
+                    "video/mp4" to ".mp4",
+                    "video/x-matroska" to ".mkv",
+                    "video/webm" to ".webm",
+                    "video/3gpp" to ".3gp",
+                    "video/avi" to ".avi",
+                    "video/quicktime" to ".mov",
+                    "video/x-msvideo" to ".avi"
+                )
+
+                val canonicalExt = if (details.mimeType.isNotEmpty()) {
+                    mimeExtMap[details.mimeType] ?: if (details.isVideo) ".mp4" else ".jpg"
                 } else {
-                    if (rawExt in imageExts) ".$rawExt" else ".jpg"
+                    if (details.isVideo) {
+                        if (rawExt in videoExts) ".$rawExt" else ".mp4"
+                    } else {
+                        if (rawExt in imageExts) ".$rawExt" else ".jpg"
+                    }
                 }
 
                 val filename = "import_${System.currentTimeMillis()}_${(1000..9999).random()}$canonicalExt"

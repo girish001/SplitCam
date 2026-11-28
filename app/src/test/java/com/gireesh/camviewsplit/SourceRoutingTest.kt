@@ -274,6 +274,42 @@ class SourceRoutingTest {
     }
 
     @Test
+    fun testMimeSubtypeCanonicalExtensionSelection() {
+        val mimeExtMap = mapOf(
+            "image/jpeg" to ".jpg",
+            "image/png" to ".png",
+            "image/webp" to ".webp",
+            "video/mp4" to ".mp4",
+            "video/x-matroska" to ".mkv",
+            "video/webm" to ".webm"
+        )
+
+        fun selectExtension(mimeType: String, isVideo: Boolean, rawExt: String): String {
+            return if (mimeType.isNotEmpty()) {
+                mimeExtMap[mimeType] ?: if (isVideo) ".mp4" else ".jpg"
+            } else {
+                if (isVideo) {
+                    if (rawExt in setOf("mp4", "mkv", "webm")) ".$rawExt" else ".mp4"
+                } else {
+                    if (rawExt in setOf("jpg", "png", "webp")) ".$rawExt" else ".jpg"
+                }
+            }
+        }
+
+        // image/png with filename photo.gif -> derives .png
+        assertEquals(".png", selectExtension("image/png", false, "gif"))
+
+        // video/mp4 with filename video.avi -> derives .mp4
+        assertEquals(".mp4", selectExtension("video/mp4", true, "avi"))
+
+        // Missing MIME with .jpg -> derives .jpg
+        assertEquals(".jpg", selectExtension("", false, "jpg"))
+
+        // Missing MIME with .mp4 -> derives .mp4
+        assertEquals(".mp4", selectExtension("", true, "mp4"))
+    }
+
+    @Test
     fun testLocalVideoPlaylistNavigationAndDuplicates() {
         val mockUri1 = mock(android.net.Uri::class.java)
         val mockUri2 = mock(android.net.Uri::class.java)
