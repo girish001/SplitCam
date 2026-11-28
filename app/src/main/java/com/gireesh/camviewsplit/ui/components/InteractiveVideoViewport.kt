@@ -92,8 +92,6 @@ fun InteractiveVideoViewport(
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var galleryDimensions by remember { mutableStateOf(SourceVideoDimensions(isValid = false)) }
-    var galleryWasPlayingBeforeRecording by remember { mutableStateOf(true) }
-
     LaunchedEffect(state.source) {
         val galleryUri = (state.source as? VideoSource.GalleryVideo)?.uri
         galleryDimensions = if (galleryUri != null) {
@@ -112,9 +110,9 @@ fun InteractiveVideoViewport(
             val player = ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(state.source.uri))
                 repeatMode = Player.REPEAT_MODE_ALL
-                volume = if (state.isMuted || isRecording) 0f else 1f
+                volume = if (state.isMuted) 0f else 1f
                 prepare()
-                playWhenReady = !isRecording
+                playWhenReady = true
             }
             exoPlayer = player
         } else {
@@ -128,29 +126,10 @@ fun InteractiveVideoViewport(
         }
     }
 
-    // Capture playback intent once per recording transition. A gallery source change
-    // during recording must not replace the saved state with the already-paused state.
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            galleryWasPlayingBeforeRecording = exoPlayer?.playWhenReady ?: false
-        }
-    }
-
-    // Newly selected gallery items are also paused/muted while recording.
-    LaunchedEffect(isRecording, exoPlayer) {
-        exoPlayer?.let { player ->
-            if (isRecording) {
-                player.volume = 0f
-                player.pause()
-            } else {
-                player.volume = if (state.isMuted) 0f else 1f
-                if (galleryWasPlayingBeforeRecording) player.play() else player.pause()
-            }
-        }
-    }
-
-    LaunchedEffect(state.isMuted, isRecording, exoPlayer) {
-        exoPlayer?.volume = if (isRecording || state.isMuted) 0f else 1f
+    // Composition gallery audio is an intentional part of the composed source.
+    // Only the separate bottom viewer is paused for recording audio isolation.
+    LaunchedEffect(state.isMuted, exoPlayer) {
+        exoPlayer?.volume = if (state.isMuted) 0f else 1f
     }
 
     val previewTransform = remember(state, galleryDimensions, viewportSize, isGallerySource) {
