@@ -43,6 +43,43 @@ data class ImportBatchResult(
     val failureMessage: String
 )
 
+/**
+ * Returns a safe canonical extension for imported media.
+ *
+ * A declared MIME type is authoritative: unsupported or ambiguous MIME types are rejected
+ * instead of being mislabeled as JPEG/MP4. Filename extensions are consulted only when
+ * the provider supplies no MIME type.
+ */
+internal fun canonicalImportExtension(details: ImportDetails): String? {
+    val mime = details.mimeType.trim().lowercase(Locale.US).substringBefore(';')
+    if (mime.isNotEmpty()) {
+        return when (mime) {
+            "image/jpeg" -> ".jpg"
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            "image/gif" -> ".gif"
+            "image/bmp" -> ".bmp"
+            "image/heic" -> ".heic"
+            "image/heif" -> ".heif"
+            "video/mp4" -> ".mp4"
+            "video/x-matroska" -> ".mkv"
+            "video/webm" -> ".webm"
+            "video/3gpp" -> ".3gp"
+            "video/avi", "video/x-msvideo" -> ".avi"
+            "video/quicktime" -> ".mov"
+            else -> null
+        }
+    }
+
+    val extension = details.displayName.substringAfterLast('.', "").lowercase(Locale.US)
+    return when {
+        details.isVideo && extension in setOf("mp4", "mkv", "webm", "3gp", "avi", "mov") -> ".$extension"
+        !details.isVideo && extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif") ->
+            if (extension == "jpeg") ".jpg" else ".$extension"
+        else -> null
+    }
+}
+
 class MediaRepository(private val context: Context) {
 
     private val _mediaItems = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -176,9 +213,6 @@ class MediaRepository(private val context: Context) {
         val newItems = mutableListOf<MediaItem>()
         var failedCount = 0
 
-        val videoExts = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
-        val imageExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
-
         for (uri in uris) {
             var targetFile: File? = null
             try {
@@ -189,32 +223,11 @@ class MediaRepository(private val context: Context) {
                     continue
                 }
 
-                val rawExt = details.displayName.substringAfterLast('.', "").lowercase(Locale.US)
-                val mimeExtMap = mapOf(
-                    "image/jpeg" to ".jpg",
-                    "image/png" to ".png",
-                    "image/webp" to ".webp",
-                    "image/gif" to ".gif",
-                    "image/bmp" to ".bmp",
-                    "image/heic" to ".heic",
-                    "image/heif" to ".heif",
-                    "video/mp4" to ".mp4",
-                    "video/x-matroska" to ".mkv",
-                    "video/webm" to ".webm",
-                    "video/3gpp" to ".3gp",
-                    "video/avi" to ".avi",
-                    "video/quicktime" to ".mov",
-                    "video/x-msvideo" to ".avi"
-                )
-
-                val canonicalExt = if (details.mimeType.isNotEmpty()) {
-                    mimeExtMap[details.mimeType] ?: if (details.isVideo) ".mp4" else ".jpg"
-                } else {
-                    if (details.isVideo) {
-                        if (rawExt in videoExts) ".$rawExt" else ".mp4"
-                    } else {
-                        if (rawExt in imageExts) ".$rawExt" else ".jpg"
-                    }
+                val canonicalExt = canonicalImportExtension(details)
+                if (canonicalExt == null) {
+                    Log.w("MediaRepository", "Skipping import with unsupported or ambiguous MIME/extension: ${details.mimeType} / ${details.displayName}")
+                    failedCount++
+                    continue
                 }
 
                 val filename = "import_${System.currentTimeMillis()}_${(1000..9999).random()}$canonicalExt"
