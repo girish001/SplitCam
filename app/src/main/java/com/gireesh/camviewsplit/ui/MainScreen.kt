@@ -178,15 +178,21 @@ fun MainScreen() {
         }
     }
 
-    // Central Camera Source Coordinator Effect
-    LaunchedEffect(config.topState.source, config.bottomState.source, lifecycleOwner) {
-        cameraCaptureManager.syncCameraSources(
-            lifecycleOwner = lifecycleOwner,
-            topSource = config.topState.source,
-            bottomSource = config.bottomState.source,
-            topPreviewView = topPreviewView,
-            bottomPreviewView = bottomPreviewView
-        )
+    // Effective bottom source and config for SOCIAL_VIEWER mode vs CAMERA_COMPOSITION mode
+    val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode) {
+        if (currentOperatingMode == OperatingMode.SOCIAL_VIEWER) {
+            VideoSource.None
+        } else {
+            config.bottomState.source
+        }
+    }
+
+    val effectiveConfig = remember(config, currentOperatingMode) {
+        if (currentOperatingMode == OperatingMode.SOCIAL_VIEWER) {
+            config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
+        } else {
+            config
+        }
     }
 
     // Playlist restoration completion flag to prevent initial empty state race
@@ -312,6 +318,19 @@ fun MainScreen() {
         mediaRepository.loadAllMedia()
     }
 
+    // Central Camera Source Coordinator Effect
+    LaunchedEffect(config.topState.source, effectiveBottomSource, hasCameraPermission, lifecycleOwner) {
+        if (hasCameraPermission) {
+            cameraCaptureManager.syncCameraSources(
+                lifecycleOwner = lifecycleOwner,
+                topSource = config.topState.source,
+                bottomSource = effectiveBottomSource,
+                topPreviewView = topPreviewView,
+                bottomPreviewView = if (currentOperatingMode == OperatingMode.CAMERA_COMPOSITION) bottomPreviewView else null
+            )
+        }
+    }
+
     // Observing States
     val isCameraRecording by cameraCaptureManager.isRecording.collectAsState()
     val recordingDurationSeconds by cameraCaptureManager.recordingDurationSeconds.collectAsState()
@@ -367,6 +386,47 @@ fun MainScreen() {
             }
         }
     )
+
+    fun performMediaDeletion(item: MediaItem) {
+        if (!isDeletingMedia) {
+            isDeletingMedia = true
+            scope.launch {
+                var isConsentLaunched = false
+                try {
+                    when (val res = mediaRepository.deleteMediaItemWithResult(item)) {
+                        is DeleteResult.Success -> {
+                            if (selectedVideo?.id == item.id) selectedVideo = null
+                            if (selectedPhoto?.id == item.id) selectedPhoto = null
+                            snackbarHostState.showSnackbar("Media deleted")
+                        }
+                        is DeleteResult.PermissionRequiredApi29 -> {
+                            pendingDeleteItem = item
+                            isApi30ConsentFlow = false
+                            isConsentLaunched = true
+                            deleteConsentLauncher.launch(
+                                IntentSenderRequest.Builder(res.intentSender).build()
+                            )
+                        }
+                        is DeleteResult.PermissionRequiredApi30 -> {
+                            pendingDeleteItem = item
+                            isApi30ConsentFlow = true
+                            isConsentLaunched = true
+                            deleteConsentLauncher.launch(
+                                IntentSenderRequest.Builder(res.intentSender).build()
+                            )
+                        }
+                        is DeleteResult.Failed -> {
+                            snackbarHostState.showSnackbar("Could not delete media. Please try again.")
+                        }
+                    }
+                } finally {
+                    if (!isConsentLaunched) {
+                        isDeletingMedia = false
+                    }
+                }
+            }
+        }
+    }
 
     // Camera / Export Error Handlers
     LaunchedEffect(cameraError) {
@@ -523,40 +583,7 @@ fun MainScreen() {
                                 VideoPlayerView(
                                     item = selectedVideo!!,
                                     onBack = { selectedVideo = null },
-                                    onDelete = { item ->
-                                        if (!isDeletingMedia) {
-                                            isDeletingMedia = true
-                                            scope.launch {
-                                                try {
-                                                    when (val res = mediaRepository.deleteMediaItemWithResult(item)) {
-                                                        is DeleteResult.Success -> {
-                                                            selectedVideo = null
-                                                            snackbarHostState.showSnackbar("Video deleted")
-                                                        }
-                                                        is DeleteResult.PermissionRequiredApi29 -> {
-                                                            pendingDeleteItem = item
-                                                            isApi30ConsentFlow = false
-                                                            deleteConsentLauncher.launch(
-                                                                IntentSenderRequest.Builder(res.intentSender).build()
-                                                            )
-                                                        }
-                                                        is DeleteResult.PermissionRequiredApi30 -> {
-                                                            pendingDeleteItem = item
-                                                            isApi30ConsentFlow = true
-                                                            deleteConsentLauncher.launch(
-                                                                IntentSenderRequest.Builder(res.intentSender).build()
-                                                            )
-                                                        }
-                                                        is DeleteResult.Failed -> {
-                                                            snackbarHostState.showSnackbar("Could not delete media. Please try again.")
-                                                        }
-                                                    }
-                                                } finally {
-                                                    isDeletingMedia = false
-                                                }
-                                            }
-                                        }
-                                    },
+                                    onDelete = { item -> performMediaDeletion(item) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -564,40 +591,7 @@ fun MainScreen() {
                                 PhotoViewer(
                                     item = selectedPhoto!!,
                                     onBack = { selectedPhoto = null },
-                                    onDelete = { item ->
-                                        if (!isDeletingMedia) {
-                                            isDeletingMedia = true
-                                            scope.launch {
-                                                try {
-                                                    when (val res = mediaRepository.deleteMediaItemWithResult(item)) {
-                                                        is DeleteResult.Success -> {
-                                                            selectedPhoto = null
-                                                            snackbarHostState.showSnackbar("Photo deleted")
-                                                        }
-                                                        is DeleteResult.PermissionRequiredApi29 -> {
-                                                            pendingDeleteItem = item
-                                                            isApi30ConsentFlow = false
-                                                            deleteConsentLauncher.launch(
-                                                                IntentSenderRequest.Builder(res.intentSender).build()
-                                                            )
-                                                        }
-                                                        is DeleteResult.PermissionRequiredApi30 -> {
-                                                            pendingDeleteItem = item
-                                                            isApi30ConsentFlow = true
-                                                            deleteConsentLauncher.launch(
-                                                                IntentSenderRequest.Builder(res.intentSender).build()
-                                                            )
-                                                        }
-                                                        is DeleteResult.Failed -> {
-                                                            snackbarHostState.showSnackbar("Could not delete media. Please try again.")
-                                                        }
-                                                    }
-                                                } finally {
-                                                    isDeletingMedia = false
-                                                }
-                                            }
-                                        }
-                                    },
+                                    onDelete = { item -> performMediaDeletion(item) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
