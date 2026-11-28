@@ -445,7 +445,10 @@ fun MainScreen() {
 
     DisposableEffect(Unit) {
         onDispose {
+            // Do not leave CameraX sessions or Media3 Transformer work running after
+            // the screen that owns their callbacks has been disposed.
             cameraCaptureManager.release()
+            dualVideoComposer.cancelExport()
         }
     }
 
