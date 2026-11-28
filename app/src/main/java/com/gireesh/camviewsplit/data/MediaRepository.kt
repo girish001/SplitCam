@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.model.MediaItem
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,13 @@ sealed class DeleteResult {
     data class PermissionRequiredApi30(val intentSender: IntentSender) : DeleteResult()
     object Failed : DeleteResult()
 }
+
+data class ImportDetails(
+    val displayName: String,
+    val isVideo: Boolean,
+    val isValid: Boolean,
+    val mimeType: String
+)
 
 class MediaRepository(private val context: Context) {
 
@@ -161,11 +169,16 @@ class MediaRepository(private val context: Context) {
         for (uri in uris) {
             var targetFile: File? = null
             try {
-                val (originalName, detectedIsVideo) = resolveUriDetails(uri)
-                val ext = if (detectedIsVideo) {
-                    if (originalName.contains(".")) ".${originalName.substringAfterLast('.')}" else ".mp4"
+                val details = resolveUriDetails(uri)
+                if (!details.isValid) {
+                    Log.w("MediaRepository", "Skipping import of unsupported/unknown media URI: $uri")
+                    continue
+                }
+
+                val ext = if (details.isVideo) {
+                    if (details.displayName.contains(".")) ".${details.displayName.substringAfterLast('.')}" else ".mp4"
                 } else {
-                    if (originalName.contains(".")) ".${originalName.substringAfterLast('.')}" else ".jpg"
+                    if (details.displayName.contains(".")) ".${details.displayName.substringAfterLast('.')}" else ".jpg"
                 }
                 val filename = "import_${System.currentTimeMillis()}_${(1000..9999).random()}$ext"
                 targetFile = File(importedDir, filename)
@@ -179,14 +192,14 @@ class MediaRepository(private val context: Context) {
                 if (targetFile.exists() && targetFile.length() > 0) {
                     val fileUri = Uri.fromFile(targetFile)
                     var duration = 0L
-                    if (detectedIsVideo) {
+                    if (details.isVideo) {
                         duration = retrieveVideoDuration(fileUri)
                     }
                     val item = MediaItem(
                         id = fileUri.toString(),
                         uri = fileUri,
-                        isVideo = detectedIsVideo,
-                        displayName = originalName.ifEmpty { filename },
+                        isVideo = details.isVideo,
+                        displayName = details.displayName.ifEmpty { filename },
                         dateAdded = System.currentTimeMillis(),
                         durationMs = duration,
                         isImported = true
@@ -462,27 +475,40 @@ class MediaRepository(private val context: Context) {
         return list
     }
 
-    private fun resolveUriDetails(uri: Uri): Pair<String, Boolean> {
+    fun resolveUriDetails(uri: Uri): ImportDetails {
         var name = "imported_${System.currentTimeMillis()}"
-        var isVideo = true
+        var mimeType = context.contentResolver.getType(uri) ?: ""
+
         try {
-            val mime = context.contentResolver.getType(uri)
-            if (mime != null) {
-                isVideo = mime.startsWith("video/")
-            }
-            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                    if (idx != -1) {
-                        val displayName = cursor.getString(idx)
-                        if (!displayName.isNullOrEmpty()) {
-                            name = displayName
-                        }
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    if (nameIdx != -1) {
+                        val displayName = cursor.getString(nameIdx)
+                        if (!displayName.isNullOrEmpty()) name = displayName
+                    }
+                    val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                    if (mimeIdx != -1 && mimeType.isEmpty()) {
+                        val queriedMime = cursor.getString(mimeIdx)
+                        if (!queriedMime.isNullOrEmpty()) mimeType = queriedMime
                     }
                 }
             }
         } catch (_: Exception) {}
-        return Pair(name, isVideo)
+
+        val ext = name.substringAfterLast('.', "").lowercase()
+
+        val isVideoMime = mimeType.startsWith("video/") || ext in listOf("mp4", "mkv", "webm", "3gp", "avi", "mov")
+        val isImageMime = mimeType.startsWith("image/") || ext in listOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+
+        val isValid = isVideoMime || isImageMime
+
+        return ImportDetails(
+            displayName = name,
+            isVideo = isVideoMime,
+            isValid = isValid,
+            mimeType = mimeType
+        )
     }
 
     private fun retrieveVideoDuration(uri: Uri): Long {
