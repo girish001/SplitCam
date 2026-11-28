@@ -383,6 +383,9 @@ class CameraCaptureManager(
 
         releaseRequested = false
         recordingInProgress = true
+        // Notify the UI immediately so all bottom-viewer audio is paused before
+        // CameraX begins microphone capture, not only after its Start callback.
+        _isRecording.value = true
         val isDual = secondaryVideoCapture != null
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
