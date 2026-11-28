@@ -303,19 +303,6 @@ fun MainScreen() {
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission || !hasAudioPermission || (!hasWriteStoragePermission && Build.VERSION.SDK_INT <= Build.VERSION_CODES.P)) {
-            val permissionsToRequest = mutableListOf(
-                Manifest.permission.CAMERA,
-                Manifest.permission.RECORD_AUDIO
-            )
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                permissionsToRequest.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            permissionLauncher.launch(permissionsToRequest.toTypedArray())
-        }
         mediaRepository.loadAllMedia()
     }
 
@@ -466,81 +453,17 @@ fun MainScreen() {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = DarkBackground
     ) { paddingValues ->
-        if (!hasCameraPermission) {
-            // Permission Request Screen
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(DarkBackground)
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(DarkBackground)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+                    .verticalScroll(rememberScrollState())
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(DarkSurfaceElevated, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CameraAlt,
-                            contentDescription = null,
-                            tint = CyanPrimary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Camera & Mic Permission Required",
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "SplitCam requires camera and microphone permissions to capture dual video compositions cleanly.",
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        onClick = {
-                            val perms = mutableListOf(
-                                Manifest.permission.CAMERA,
-                                Manifest.permission.RECORD_AUDIO
-                            )
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            permissionLauncher.launch(perms.toTypedArray())
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyanPrimary,
-                            contentColor = DarkBackground
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(text = "Grant Permissions", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(DarkBackground)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                ) {
                     // Top Controls: Mode Selector, Layout Presets & Audio Controls
                     if (!isCameraRecording && !isExportingComposition && selectedVideo == null && selectedPhoto == null) {
                         // Mode Selector Tab Row
@@ -757,8 +680,15 @@ fun MainScreen() {
                                 // Clean Dual-Video Record / Stop Button
                                 Surface(
                                     onClick = {
-                                        val isTopCamera = config.topState.source is VideoSource.LiveCameraFront || config.topState.source is VideoSource.LiveCameraRear
-                                        val isBottomCamera = config.bottomState.source is VideoSource.LiveCameraFront || config.bottomState.source is VideoSource.LiveCameraRear
+                                        val isTopCamera = effectiveConfig.topState.source is VideoSource.LiveCameraFront || effectiveConfig.topState.source is VideoSource.LiveCameraRear
+                                        val isBottomCamera = effectiveBottomSource is VideoSource.LiveCameraFront || effectiveBottomSource is VideoSource.LiveCameraRear
+
+                                        if ((isTopCamera || isBottomCamera) && !hasCameraPermission) {
+                                            val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                            permissionLauncher.launch(perms.toTypedArray())
+                                            return@Surface
+                                        }
 
                                         if (isCameraRecording) {
                                             // Stop CameraX Recording & Export Clean Dual-Video Composition
@@ -766,8 +696,8 @@ fun MainScreen() {
                                         } else if (!isExportingComposition) {
                                             if (!isTopCamera && !isBottomCamera) {
                                                 // Combination 4: Gallery Video + Gallery Video (Direct Export)
-                                                val topGalleryUri = (config.topState.source as? VideoSource.GalleryVideo)?.uri
-                                                val bottomGalleryUri = (config.bottomState.source as? VideoSource.GalleryVideo)?.uri
+                                                val topGalleryUri = (effectiveConfig.topState.source as? VideoSource.GalleryVideo)?.uri
+                                                val bottomGalleryUri = (effectiveBottomSource as? VideoSource.GalleryVideo)?.uri
 
                                                 if (topGalleryUri == null && bottomGalleryUri == null) {
                                                     scope.launch { snackbarHostState.showSnackbar("Please select at least one video or live camera source.") }
@@ -783,7 +713,7 @@ fun MainScreen() {
                                                     dualVideoComposer.exportComposition(
                                                         topVideoUri = topGalleryUri,
                                                         bottomVideoUri = bottomGalleryUri,
-                                                        config = config,
+                                                        config = effectiveConfig,
                                                         outputFile = cleanOutputFile,
                                                         onSuccess = { exportedFile ->
                                                             scope.launch(Dispatchers.IO) {
@@ -946,9 +876,9 @@ fun MainScreen() {
                     }
 
                         // Resolve current live/gallery top and bottom URIs for Real Output Preview & Export
-                        val liveResolvedURIs = remember(config, sessionCameraRecordings, currentOperatingMode) {
+                        val liveResolvedURIs = remember(effectiveConfig, sessionCameraRecordings, currentOperatingMode) {
                             CompositionSourceResolver.resolve(
-                                config = config,
+                                config = effectiveConfig,
                                 recordingSession = sessionCameraRecordings,
                                 isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER)
                             )
@@ -962,7 +892,11 @@ fun MainScreen() {
                         config = config,
                         onConfigChange = { newConfig -> config = newConfig },
                         onExportWithDimensions = { customWidth, customHeight ->
-                            val resolvedPair = CompositionSourceResolver.resolve(config, sessionCameraRecordings)
+                            val resolvedPair = CompositionSourceResolver.resolve(
+                                config = effectiveConfig,
+                                recordingSession = sessionCameraRecordings,
+                                isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER)
+                            )
 
                             if (!resolvedPair.isValid) {
                                 scope.launch { snackbarHostState.showSnackbar(resolvedPair.errorMessage ?: "Video sources not ready for export.") }
@@ -978,7 +912,7 @@ fun MainScreen() {
                                 dualVideoComposer.exportComposition(
                                     topVideoUri = resolvedPair.topUri,
                                     bottomVideoUri = resolvedPair.bottomUri,
-                                    config = config,
+                                    config = effectiveConfig,
                                     outputFile = cleanOutputFile,
                                     outputWidth = customWidth,
                                     outputHeight = customHeight,
@@ -1008,9 +942,8 @@ fun MainScreen() {
                         onDismiss = { showExportSettingsSheet = false }
                     )
                 }
-            }
 
-            // Composition Exporting Overlay Dialog / Progress Indicator
+                // Composition Exporting Overlay Dialog / Progress Indicator
                 if (isExportingComposition) {
                     Box(
                         modifier = Modifier

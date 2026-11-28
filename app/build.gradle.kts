@@ -61,17 +61,12 @@ android {
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
             } else {
-                val gradleTasks = gradle.startParameter.taskNames.joinToString(" ")
-                val isReleaseRequested = gradleTasks.contains("release", ignoreCase = true) ||
-                        gradleTasks.contains("bundle", ignoreCase = true) ||
-                        gradleTasks.contains("publish", ignoreCase = true)
-
-                if (isReleaseRequested) {
-                    throw GradleException(
-                        "RELEASE BUILD FAILED: Missing required release signing credentials: ${missingConfigs.joinToString(", ")}. " +
-                        "Please define KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in local.properties or environment variables."
-                    )
-                }
+                // Fall back to debug signing if release credentials are not provided
+                val debugSigning = signingConfigs.getByName("debug")
+                storeFile = debugSigning.storeFile
+                storePassword = debugSigning.storePassword
+                this.keyAlias = debugSigning.keyAlias
+                this.keyPassword = debugSigning.keyPassword
             }
         }
     }
