@@ -1,5 +1,6 @@
 package com.gireesh.camviewsplit
 
+import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
 import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
@@ -182,6 +183,62 @@ class SourceRoutingTest {
         assertTrue(resolved.isValid)
         assertEquals(mockCameraUri, resolved.topUri)
         assertNull(resolved.bottomUri) // Bottom URI is None, so single top mode export is used!
+    }
+
+    @Test
+    fun testCoordinatorPrimaryStartFailure() {
+        val coordinator = CameraRecordingCoordinator()
+        coordinator.prepareSession(isDualCamera = false)
+
+        coordinator.onPrimaryStartFailure()
+
+        assertTrue(coordinator.isTerminated)
+        assertFalse(coordinator.isSuccessful)
+        assertTrue(coordinator.markCallbackDelivered())
+        assertFalse(coordinator.markCallbackDelivered()) // Exactly once guard!
+    }
+
+    @Test
+    fun testCoordinatorSecondaryStartFailureWithPrimaryActive() {
+        val coordinator = CameraRecordingCoordinator()
+        coordinator.prepareSession(isDualCamera = true)
+
+        coordinator.onPrimaryStartSuccess()
+        coordinator.onSecondaryStartFailure()
+
+        // Primary is still active/recording
+        assertFalse(coordinator.isTerminated)
+
+        // Primary receives Finalize callback
+        val mockUri = mock(android.net.Uri::class.java)
+        coordinator.onPrimaryFinalized(mockUri, hasError = false)
+
+        assertTrue(coordinator.isTerminated)
+        assertFalse(coordinator.isSuccessful) // Secondary failed, so overall session failed!
+        assertTrue(coordinator.markCallbackDelivered())
+    }
+
+    @Test
+    fun testCoordinatorReverseFinalizeOrderSuccess() {
+        val coordinator = CameraRecordingCoordinator()
+        coordinator.prepareSession(isDualCamera = true)
+
+        coordinator.onPrimaryStartSuccess()
+        coordinator.onSecondaryStartSuccess()
+
+        val mockUri1 = mock(android.net.Uri::class.java)
+        val mockUri2 = mock(android.net.Uri::class.java)
+
+        // Secondary finalizes first
+        coordinator.onSecondaryFinalized(mockUri2, hasError = false)
+        assertFalse(coordinator.isTerminated)
+
+        // Primary finalizes second
+        coordinator.onPrimaryFinalized(mockUri1, hasError = false)
+        assertTrue(coordinator.isTerminated)
+        assertTrue(coordinator.isSuccessful)
+        assertEquals(mockUri1, coordinator.primaryResultUri)
+        assertEquals(mockUri2, coordinator.secondaryResultUri)
     }
 
     @Test

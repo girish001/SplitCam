@@ -364,33 +364,30 @@ class CameraCaptureManager(
             return
         }
 
+        val isDual = secondaryVideoCapture != null
+        val coordinator = CameraRecordingCoordinator()
+        coordinator.prepareSession(isDual)
+
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
         val primaryFile = File(context.cacheDir, "SplitCam_PRI_$timestamp.mp4")
         val secondaryFile = File(context.cacheDir, "SplitCam_SEC_$timestamp.mp4")
 
-        var primaryResultUri: Uri? = null
-        var secondaryResultUri: Uri? = null
-        var primaryFinished = false
-        var secondaryFinished = secondaryVideoCapture == null
-        var isCallbackDelivered = false
-
-        fun checkBothFinished() {
-            if (primaryFinished && secondaryFinished) {
+        fun checkCoordinatorTerminal() {
+            if (coordinator.isTerminated) {
                 stopTimer()
                 _isRecording.value = false
-                primaryRecording?.close()
-                secondaryRecording?.close()
+                try { primaryRecording?.close() } catch (_: Exception) {}
+                try { secondaryRecording?.close() } catch (_: Exception) {}
                 primaryRecording = null
                 secondaryRecording = null
 
-                if (!isCallbackDelivered) {
-                    isCallbackDelivered = true
-                    if (primaryResultUri != null && (secondaryVideoCapture == null || secondaryResultUri != null)) {
-                        onSuccess(primaryResultUri!!, secondaryResultUri)
+                if (coordinator.markCallbackDelivered()) {
+                    if (coordinator.isSuccessful) {
+                        onSuccess(coordinator.primaryResultUri!!, coordinator.secondaryResultUri)
                     } else {
                         if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
                         if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
-                        onError("Dual camera recording failed: one or more camera streams failed to record.")
+                        onError("Camera recording failed: one or more camera streams failed to record.")
                     }
                 }
             }
@@ -411,16 +408,15 @@ class CameraCaptureManager(
             primaryRecording = primaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
                 when (event) {
                     is VideoRecordEvent.Start -> {
+                        coordinator.onPrimaryStartSuccess()
                         _isRecording.value = true
                         _recordingDurationSeconds.value = 0L
                         startTimer()
                     }
                     is VideoRecordEvent.Finalize -> {
-                        if (!event.hasError() && primaryFile.exists() && primaryFile.length() > 0) {
-                            primaryResultUri = Uri.fromFile(primaryFile)
-                        }
-                        primaryFinished = true
-                        checkBothFinished()
+                        val uri = if (!event.hasError() && primaryFile.exists() && primaryFile.length() > 0) Uri.fromFile(primaryFile) else null
+                        coordinator.onPrimaryFinalized(uri, event.hasError() || uri == null)
+                        checkCoordinatorTerminal()
                     }
                 }
             }
@@ -428,36 +424,31 @@ class CameraCaptureManager(
             val secondaryCapture = secondaryVideoCapture
             if (secondaryCapture != null) {
                 val secondaryPrep = secondaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(secondaryFile).build())
-                secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
-                    when (event) {
-                        is VideoRecordEvent.Finalize -> {
-                            if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) {
-                                secondaryResultUri = Uri.fromFile(secondaryFile)
+                try {
+                    secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
+                        when (event) {
+                            is VideoRecordEvent.Start -> {
+                                coordinator.onSecondaryStartSuccess()
                             }
-                            secondaryFinished = true
-                            checkBothFinished()
+                            is VideoRecordEvent.Finalize -> {
+                                val uri = if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) Uri.fromFile(secondaryFile) else null
+                                coordinator.onSecondaryFinalized(uri, event.hasError() || uri == null)
+                                checkCoordinatorTerminal()
+                            }
                         }
                     }
+                } catch (secEx: Exception) {
+                    Log.e(TAG, "Secondary camera recording start failed", secEx)
+                    coordinator.onSecondaryStartFailure()
+                    try { primaryRecording?.stop() } catch (_: Exception) {}
+                    checkCoordinatorTerminal()
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start camera recording", e)
-            stopTimer()
-            _isRecording.value = false
-
-            if (secondaryVideoCapture != null && secondaryRecording == null) {
-                secondaryFinished = true
-            }
-
-            // Asynchronously stop active primary recording and let Finalize callback handle cleanup safely
-            try { primaryRecording?.stop() } catch (_: Exception) {}
-            try { secondaryRecording?.stop() } catch (_: Exception) {}
-
-            if (!primaryFinished) {
-                // Primary Finalize callback will execute asynchronously and run checkBothFinished()
-            } else {
-                checkBothFinished()
-            }
+            Log.e(TAG, "Primary camera recording start failed", e)
+            coordinator.onPrimaryStartFailure()
+            if (isDual) coordinator.onSecondaryStartFailure()
+            checkCoordinatorTerminal()
         }
     }
 
