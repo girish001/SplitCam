@@ -847,12 +847,20 @@ fun MainScreen() {
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                            contentDescription = if (isCameraRecording) "Stop Recording" else if (isCameraRecordingStarting) "Starting Recording" else "Record Dual Video",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
-                                        )
+                                        if (isCameraRecordingStarting) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 3.dp,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
+                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
                                     }
                                 }
 
