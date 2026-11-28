@@ -84,9 +84,9 @@ object CompositionTransformEngine {
         if (sectionState.contentScaleMode == ContentScaleMode.FILL) {
             aspectScaleX = maxOf(1.0f, srcAR / secAR)
             aspectScaleY = maxOf(1.0f, secAR / srcAR)
-        } else { // FIT
-            aspectScaleX = minOf(1.0f, srcAR / secAR)
-            aspectScaleY = minOf(1.0f, secAR / srcAR)
+        } else { // FIT: scale down only the axis that exceeds the viewport bounds.
+            aspectScaleX = minOf(1.0f, secAR / srcAR)
+            aspectScaleY = minOf(1.0f, srcAR / secAR)
         }
 
         val zoom = sectionState.zoomScale.coerceIn(0.5f, 5.0f)
