@@ -157,6 +157,13 @@ fun MainScreen() {
     var localVideoPlaylist by remember { mutableStateOf<List<LocalVideoItem>>(emptyList()) }
     var currentLocalVideoIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isFullScreenBottomViewer by remember { mutableStateOf(false) }
+    var bottomViewerWidthFraction by remember {
+        mutableStateOf(prefs.getFloat("bottom_viewer_width", 1.0f).coerceIn(0.40f, 1.0f))
+    }
+
+    LaunchedEffect(bottomViewerWidthFraction) {
+        prefs.edit().putFloat("bottom_viewer_width", bottomViewerWidthFraction).apply()
+    }
 
     // Export Settings Bottom Sheet visibility state
     var showExportSettingsSheet by remember { mutableStateOf(false) }
@@ -622,6 +629,10 @@ fun MainScreen() {
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                             BottomVideoViewer(
                                                 activeSource = activeBottomSource,
                                                 onSourceChange = { newSource -> activeBottomSource = newSource },
@@ -634,8 +645,11 @@ fun MainScreen() {
                                                 onToggleFullScreenClick = { isFullScreenBottomViewer = !isFullScreenBottomViewer },
                                                 splitRatio = config.splitRatio,
                                                 onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
-                                                modifier = Modifier.fillMaxSize()
+                                                viewerWidthFraction = bottomViewerWidthFraction,
+                                                onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
+                                                modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
                                             )
+                                            }
                                         }
                                     },
                                     modifier = Modifier.fillMaxSize()
