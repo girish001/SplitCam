@@ -84,6 +84,9 @@ class CameraCaptureManager(
     private val _isPhotoCaptureAvailable = MutableStateFlow(false)
     val isPhotoCaptureAvailable: StateFlow<Boolean> = _isPhotoCaptureAvailable.asStateFlow()
 
+    private val _isVideoCaptureAvailable = MutableStateFlow(false)
+    val isVideoCaptureAvailable: StateFlow<Boolean> = _isVideoCaptureAvailable.asStateFlow()
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
@@ -197,6 +200,7 @@ class CameraCaptureManager(
 
         if (!hasCameraPerm) {
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
             return
         }
 
@@ -211,6 +215,7 @@ class CameraCaptureManager(
             primaryVideoCapture = null
             secondaryVideoCapture = null
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
 
             if (isTopCamera && isBottomCamera) {
                 val topLens = if (topSource is VideoSource.LiveCameraFront) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
@@ -246,6 +251,7 @@ class CameraCaptureManager(
                 primaryCamera = concurrentCamera.cameras.getOrNull(0)
                 secondaryCamera = concurrentCamera.cameras.getOrNull(1)
 
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null && secondaryVideoCapture != null
                 Log.d(TAG, "Bound dual concurrent cameras successfully: Top lens $topLens, Bottom lens $bottomLens")
 
             } else if (isTopCamera && topPreviewView != null) {
@@ -261,6 +267,7 @@ class CameraCaptureManager(
 
                 primaryCamera = provider.bindToLifecycle(lifecycleOwner, cameraSelector, primaryPreview, imageCapture, primaryVideoCapture)
                 _isPhotoCaptureAvailable.value = true
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null
 
                 if (topLens == CameraSelector.LENS_FACING_BACK) {
                     primaryCamera?.cameraControl?.enableTorch(_isFlashOn.value)
@@ -279,6 +286,7 @@ class CameraCaptureManager(
 
                 primaryCamera = provider.bindToLifecycle(lifecycleOwner, cameraSelector, primaryPreview, imageCapture, primaryVideoCapture)
                 _isPhotoCaptureAvailable.value = true
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null
 
                 if (bottomLens == CameraSelector.LENS_FACING_BACK) {
                     primaryCamera?.cameraControl?.enableTorch(_isFlashOn.value)
@@ -288,6 +296,7 @@ class CameraCaptureManager(
             Log.e(TAG, "Camera sync binding failed", e)
             _errorMessage.value = "Camera binding failed: ${e.localizedMessage}"
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
         }
     }
 
@@ -328,7 +337,7 @@ class CameraCaptureManager(
         }
 
         val capture = imageCapture!!
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
         val displayName = "SplitCam_IMG_$timestamp.jpg"
 
         val contentValues = ContentValues().apply {
@@ -392,7 +401,7 @@ class CameraCaptureManager(
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
 
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
         val primaryFile = File(context.cacheDir, "SplitCam_PRI_$timestamp.mp4")
         val secondaryFile = File(context.cacheDir, "SplitCam_SEC_$timestamp.mp4")
 
@@ -540,6 +549,7 @@ class CameraCaptureManager(
         recordingInProgress = false
         releaseRequested = false
         _isPhotoCaptureAvailable.value = false
+        _isVideoCaptureAvailable.value = false
         _isRecordingStarting.value = false
         _isRecording.value = false
     }
