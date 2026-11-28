@@ -65,6 +65,49 @@ import com.gireesh.camviewsplit.ui.theme.DarkSurfaceElevated
 import com.gireesh.camviewsplit.ui.theme.TextPrimary
 import com.gireesh.camviewsplit.ui.theme.TextSecondary
 
+private const val BLOCK_WEB_MEDIA_SCRIPT = """
+(function() {
+  const key = '__splitCamMediaGuard';
+  if (window[key]) return;
+  const proto = HTMLMediaElement.prototype;
+  const originalPlay = proto.play;
+  const states = new WeakMap();
+  const pauseAndMute = function(media) {
+    if (!(media instanceof HTMLMediaElement)) return;
+    if (!states.has(media)) states.set(media, { muted: media.muted, wasPlaying: !media.paused });
+    media.muted = true;
+    media.pause();
+  };
+  const onPlay = function(event) { pauseAndMute(event.target); };
+  proto.play = function() { pauseAndMute(this); return Promise.resolve(); };
+  document.addEventListener('play', onPlay, true);
+  const observer = new MutationObserver(function() {
+    document.querySelectorAll('video, audio').forEach(pauseAndMute);
+  });
+  if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
+  document.querySelectorAll('video, audio').forEach(pauseAndMute);
+  window[key] = { originalPlay: originalPlay, states: states, observer: observer, onPlay: onPlay };
+})();
+"""
+
+private const val RESTORE_WEB_MEDIA_SCRIPT = """
+(function() {
+  const key = '__splitCamMediaGuard';
+  const guard = window[key];
+  if (!guard) return;
+  guard.observer.disconnect();
+  document.removeEventListener('play', guard.onPlay, true);
+  HTMLMediaElement.prototype.play = guard.originalPlay;
+  document.querySelectorAll('video, audio').forEach(function(media) {
+    const state = guard.states.get(media);
+    if (!state) return;
+    media.muted = state.muted;
+    if (state.wasPlaying) guard.originalPlay.call(media).catch(function() {});
+  });
+  delete window[key];
+})();
+"""
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SocialWebView(
@@ -94,18 +137,15 @@ fun SocialWebView(
     var popupWebViewState by remember { mutableStateOf<WebView?>(null) }
     val currentIsRecording by androidx.compose.runtime.rememberUpdatedState(isRecording)
 
-    // Pause both the main and popup WebViews during recording. Requiring a user gesture
-    // also prevents media from silently autoplaying in a WebView created mid-recording.
+    // Guard main and popup WebViews against playback during recording. The injected
+    // guard also intercepts play() and dynamically added media elements, not just current ones.
     LaunchedEffect(isRecording, webViewInstance, popupWebViewState) {
-        val playbackPolicy = isRecording
         listOfNotNull(webViewInstance, popupWebViewState).forEach { view ->
-            view.settings.mediaPlaybackRequiresUserGesture = playbackPolicy
-            if (playbackPolicy) {
-                view.evaluateJavascript(
-                    "document.querySelectorAll('video, audio').forEach(function(m){ m.pause(); m.muted = true; });",
-                    null
-                )
-            }
+            view.settings.mediaPlaybackRequiresUserGesture = isRecording
+            view.evaluateJavascript(
+                if (isRecording) BLOCK_WEB_MEDIA_SCRIPT else RESTORE_WEB_MEDIA_SCRIPT,
+                null
+            )
         }
     }
 
@@ -280,6 +320,13 @@ fun SocialWebView(
                                         }
 
                                         webViewClient = object : WebViewClient() {
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                super.onPageFinished(view, url)
+                                                if (currentIsRecording) {
+                                                    view?.evaluateJavascript(BLOCK_WEB_MEDIA_SCRIPT, null)
+                                                }
+                                            }
+
                                             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                                                 handler?.cancel()
                                             }
@@ -290,10 +337,7 @@ fun SocialWebView(
                                     resultMsg.sendToTarget()
                                     popupWebViewState = popupWebView
                                     if (currentIsRecording) {
-                                        popupWebView.evaluateJavascript(
-                                            "document.querySelectorAll('video, audio').forEach(function(m){ m.pause(); m.muted = true; });",
-                                            null
-                                        )
+                                        popupWebView.evaluateJavascript(BLOCK_WEB_MEDIA_SCRIPT, null)
                                     }
                                     return true
                                 }
@@ -308,6 +352,9 @@ fun SocialWebView(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     isLoading = false
+                                    if (currentIsRecording) {
+                                        view?.evaluateJavascript(BLOCK_WEB_MEDIA_SCRIPT, null)
+                                    }
                                 }
 
                                 override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
