@@ -1,6 +1,7 @@
 package com.gireesh.camviewsplit.ui.components.viewer
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -137,12 +138,76 @@ fun SocialWebView(
 
     // Visible Popup WebView Dialog State
     var popupWebViewState by remember { mutableStateOf<WebView?>(null) }
+    var popupParentWebViews by remember { mutableStateOf<List<WebView>>(emptyList()) }
     val currentIsRecording by androidx.compose.runtime.rememberUpdatedState(isRecording)
 
-    // Guard main and popup WebViews against playback during recording. The injected
-    // guard also intercepts play() and dynamically added media elements, not just current ones.
-    LaunchedEffect(isRecording, webViewInstance, popupWebViewState) {
-        listOfNotNull(webViewInstance, popupWebViewState).forEach { view ->
+    // Create a full-featured popup WebView. Some official sign-in flows open a second
+    // window from their first popup; retain the parent so closing the child returns to it.
+    fun createLoginPopup(ctx: Context): WebView {
+        val popup = WebView(ctx)
+        popup.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = currentIsRecording
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
+        popup.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                if (resultMsg == null) return false
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                val nestedPopup = createLoginPopup(ctx)
+                transport.webView = nestedPopup
+                resultMsg.sendToTarget()
+                val parent = view ?: popup
+                if (popupParentWebViews.lastOrNull() !== parent) {
+                    popupParentWebViews = popupParentWebViews + parent
+                }
+                popupWebViewState = nestedPopup
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                val closing = window ?: popup
+                if (popupWebViewState === closing) {
+                    popupWebViewState = popupParentWebViews.lastOrNull()
+                    popupParentWebViews = popupParentWebViews.dropLast(1)
+                } else {
+                    popupParentWebViews = popupParentWebViews.filterNot { it === closing }
+                }
+                try { closing.stopLoading() } catch (_: Exception) {}
+                try { closing.destroy() } catch (_: Exception) {}
+            }
+        }
+        popup.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (currentIsRecording) view?.evaluateJavascript(BLOCK_WEB_MEDIA_SCRIPT, null)
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.cancel()
+            }
+        }
+        return popup
+    }
+
+    // Guard main and every retained login popup against media playback during recording.
+    LaunchedEffect(isRecording, webViewInstance, popupWebViewState, popupParentWebViews) {
+        (listOfNotNull(webViewInstance, popupWebViewState) + popupParentWebViews).distinct().forEach { view ->
             view.settings.mediaPlaybackRequiresUserGesture = isRecording
             view.evaluateJavascript(
                 if (isRecording) BLOCK_WEB_MEDIA_SCRIPT else RESTORE_WEB_MEDIA_SCRIPT,
@@ -151,10 +216,14 @@ fun SocialWebView(
         }
     }
 
-    // Safe lifecycle disposal: Destroy WebViews ONLY when exiting the Compose hierarchy
+    // Destroy all WebViews only when leaving the viewer hierarchy.
     DisposableEffect(Unit) {
         onDispose {
-            popupWebViewState?.destroy()
+            (popupParentWebViews + listOfNotNull(popupWebViewState)).distinct().forEach { view ->
+                try { view.stopLoading() } catch (_: Exception) {}
+                try { view.destroy() } catch (_: Exception) {}
+            }
+            popupParentWebViews = emptyList()
             popupWebViewState = null
             webViewInstance?.destroy()
             webViewInstance = null
@@ -329,46 +398,7 @@ fun SocialWebView(
                                 ): Boolean {
                                     if (resultMsg == null) return false
                                     val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
-
-                                    val popupWebView = WebView(ctx).apply {
-                                        settings.apply {
-                                            javaScriptEnabled = true
-                                            domStorageEnabled = true
-                                            mediaPlaybackRequiresUserGesture = currentIsRecording
-                                            useWideViewPort = true
-                                            setSupportZoom(true)
-                                            builtInZoomControls = true
-                                            displayZoomControls = false
-                                            javaScriptCanOpenWindowsAutomatically = true
-                                            setSupportMultipleWindows(true)
-                                            // Use the current System WebView UA for login compatibility.
-                                        }
-
-                                        val popupCookieMgr = CookieManager.getInstance()
-                                        popupCookieMgr.setAcceptCookie(true)
-                                        popupCookieMgr.setAcceptThirdPartyCookies(this, true)
-
-                                        webChromeClient = object : WebChromeClient() {
-                                            override fun onCloseWindow(window: WebView?) {
-                                                popupWebViewState?.destroy()
-                                                popupWebViewState = null
-                                            }
-                                        }
-
-                                        webViewClient = object : WebViewClient() {
-                                            override fun onPageFinished(view: WebView?, url: String?) {
-                                                super.onPageFinished(view, url)
-                                                if (currentIsRecording) {
-                                                    view?.evaluateJavascript(BLOCK_WEB_MEDIA_SCRIPT, null)
-                                                }
-                                            }
-
-                                            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-                                                handler?.cancel()
-                                            }
-                                        }
-                                    }
-
+                                    val popupWebView = createLoginPopup(ctx)
                                     transport.webView = popupWebView
                                     resultMsg.sendToTarget()
                                     popupWebViewState = popupWebView
@@ -440,8 +470,13 @@ fun SocialWebView(
     if (popupWebViewState != null) {
         Dialog(
             onDismissRequest = {
-                popupWebViewState?.destroy()
-                popupWebViewState = null
+                val closing = popupWebViewState
+                if (closing != null) {
+                    try { closing.stopLoading() } catch (_: Exception) {}
+                    try { closing.destroy() } catch (_: Exception) {}
+                }
+                popupWebViewState = popupParentWebViews.lastOrNull()
+                popupParentWebViews = popupParentWebViews.dropLast(1)
             }
         ) {
             Surface(
@@ -469,8 +504,13 @@ fun SocialWebView(
                         )
                         IconButton(
                             onClick = {
-                                popupWebViewState?.destroy()
-                                popupWebViewState = null
+                                val closing = popupWebViewState
+                                if (closing != null) {
+                                    try { closing.stopLoading() } catch (_: Exception) {}
+                                    try { closing.destroy() } catch (_: Exception) {}
+                                }
+                                popupWebViewState = popupParentWebViews.lastOrNull()
+                                popupParentWebViews = popupParentWebViews.dropLast(1)
                             },
                             modifier = Modifier.size(24.dp)
                         ) {
