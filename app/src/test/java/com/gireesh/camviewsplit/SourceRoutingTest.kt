@@ -2,6 +2,7 @@ package com.gireesh.camviewsplit
 
 import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
 import com.gireesh.camviewsplit.data.ImportDetails
+import com.gireesh.camviewsplit.data.canonicalImportExtension
 import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
@@ -274,39 +275,19 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testMimeSubtypeCanonicalExtensionSelection() {
-        val mimeExtMap = mapOf(
-            "image/jpeg" to ".jpg",
-            "image/png" to ".png",
-            "image/webp" to ".webp",
-            "video/mp4" to ".mp4",
-            "video/x-matroska" to ".mkv",
-            "video/webm" to ".webm"
-        )
+    fun testProductionCanonicalImportExtensionSelection() {
+        assertEquals(".png", canonicalImportExtension(ImportDetails("photo.gif", false, true, "image/png")))
+        assertEquals(".mp4", canonicalImportExtension(ImportDetails("video.avi", true, true, "video/mp4")))
+        assertEquals(".jpg", canonicalImportExtension(ImportDetails("photo.jpg", false, true, "")))
+        assertEquals(".mp4", canonicalImportExtension(ImportDetails("video.mp4", true, true, "")))
+        assertEquals(".mkv", canonicalImportExtension(ImportDetails("video.mkv", true, true, "video/x-matroska")))
+        assertEquals(".mov", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/quicktime")))
 
-        fun selectExtension(mimeType: String, isVideo: Boolean, rawExt: String): String {
-            return if (mimeType.isNotEmpty()) {
-                mimeExtMap[mimeType] ?: if (isVideo) ".mp4" else ".jpg"
-            } else {
-                if (isVideo) {
-                    if (rawExt in setOf("mp4", "mkv", "webm")) ".$rawExt" else ".mp4"
-                } else {
-                    if (rawExt in setOf("jpg", "png", "webp")) ".$rawExt" else ".jpg"
-                }
-            }
-        }
-
-        // image/png with filename photo.gif -> derives .png
-        assertEquals(".png", selectExtension("image/png", false, "gif"))
-
-        // video/mp4 with filename video.avi -> derives .mp4
-        assertEquals(".mp4", selectExtension("video/mp4", true, "avi"))
-
-        // Missing MIME with .jpg -> derives .jpg
-        assertEquals(".jpg", selectExtension("", false, "jpg"))
-
-        // Missing MIME with .mp4 -> derives .mp4
-        assertEquals(".mp4", selectExtension("", true, "mp4"))
+        // Never label an unknown or ambiguous MIME type as a default JPEG/MP4.
+        assertNull(canonicalImportExtension(ImportDetails("document.jpg", false, false, "application/pdf")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.jpg", false, true, "image/unknown")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.mp4", true, true, "video/unknown")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.bin", false, true, "")))
     }
 
     @Test
