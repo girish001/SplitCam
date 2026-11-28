@@ -623,6 +623,8 @@ fun MainScreen() {
                                                 onLocalVideoListChange = { newList -> localVideoPlaylist = newList },
                                                 onLocalIndexChange = { newIdx -> currentLocalVideoIndex = newIdx },
                                                 onToggleFullScreenClick = { isFullScreenBottomViewer = !isFullScreenBottomViewer },
+                                                splitRatio = config.splitRatio,
+                                                onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
