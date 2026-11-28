@@ -129,8 +129,20 @@ class DualVideoComposer(
 
             fun deliverSuccess() {
                 if (isCallbackDelivered) return
-                val wasCancelled = isSessionCancelled()
-                if (!finishSession()) return
+                // Read cancellation and close the reservation under the same lock. This
+                // prevents a cancel request slipping between a separate check and finish.
+                val wasCancelled: Boolean? = synchronized(exportLock) {
+                    if (exportSessionId != sessionId || !exportInProgress) {
+                        null
+                    } else {
+                        val cancelled = cancellationRequested
+                        exportInProgress = false
+                        cancellationRequested = false
+                        activeTransformer = null
+                        cancelled
+                    }
+                }
+                if (wasCancelled == null) return
                 isCallbackDelivered = true
                 _isExporting.value = false
                 stopProgressTracking()
@@ -305,7 +317,12 @@ class DualVideoComposer(
         }
         // If preparation is still running, the export coroutine observes the request
         // immediately before Transformer.start() and terminates without starting it.
-        transformer?.cancel()
+        try {
+            transformer?.cancel()
+        } catch (e: IllegalStateException) {
+            // The terminal callback may win the race after the cancellation request.
+            Log.d(TAG, "Transformer completed while cancellation was being dispatched", e)
+        }
     }
 
     private fun startProgressTracking(transformer: Transformer) {
