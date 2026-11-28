@@ -433,14 +433,17 @@ fun LocalVideoPlayer(
 
                                 // Play / Pause
                                 IconButton(
+                                    enabled = !isRecording,
                                     onClick = {
-                                        exoPlayer?.let { p ->
-                                            if (p.isPlaying) {
-                                                userPlaybackIntent = false
-                                                p.pause()
-                                            } else {
-                                                userPlaybackIntent = true
-                                                p.play()
+                                        if (!isRecording) {
+                                            exoPlayer?.let { p ->
+                                                if (p.isPlaying) {
+                                                    userPlaybackIntent = false
+                                                    p.pause()
+                                                } else {
+                                                    userPlaybackIntent = true
+                                                    p.play()
+                                                }
                                             }
                                         }
                                     },
@@ -479,9 +482,12 @@ fun LocalVideoPlayer(
 
                                 // Mute Toggle
                                 IconButton(
+                                    enabled = !isRecording,
                                     onClick = {
-                                        isMuted = !isMuted
-                                        exoPlayer?.volume = if (isMuted) 0f else 1f
+                                        if (!isRecording) {
+                                            isMuted = !isMuted
+                                            exoPlayer?.volume = if (isMuted) 0f else 1f
+                                        }
                                     },
                                     modifier = Modifier.size(32.dp)
                                 ) {
