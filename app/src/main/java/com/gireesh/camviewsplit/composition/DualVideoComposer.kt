@@ -101,10 +101,6 @@ class DualVideoComposer(
         scope.launch {
             var isCallbackDelivered = false
 
-            fun isSessionCancelled(): Boolean = synchronized(exportLock) {
-                exportSessionId != sessionId || cancellationRequested
-            }
-
             fun finishSession(): Boolean = synchronized(exportLock) {
                 if (exportSessionId != sessionId || !exportInProgress) {
                     false
