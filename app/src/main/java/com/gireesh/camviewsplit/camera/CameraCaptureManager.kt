@@ -400,6 +400,8 @@ class CameraCaptureManager(
         val isDual = secondaryVideoCapture != null
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
+        var primaryFailureReason: String? = null
+        var secondaryFailureReason: String? = null
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
         val primaryFile = File(context.cacheDir, "SplitCam_PRI_$timestamp.mp4")
@@ -426,7 +428,9 @@ class CameraCaptureManager(
                     } else {
                         if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
                         if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
-                        onError("Camera recording failed: one or more camera streams failed to record.")
+                        val reasons = listOfNotNull(primaryFailureReason, secondaryFailureReason)
+                        val detail = reasons.joinToString("; ").ifBlank { "CameraX did not produce a valid recording file." }
+                        onError("Camera recording failed: $detail")
                     }
                 }
             }
@@ -455,6 +459,10 @@ class CameraCaptureManager(
                     }
                     is VideoRecordEvent.Finalize -> {
                         val uri = if (!event.hasError() && primaryFile.exists() && primaryFile.length() > 0) Uri.fromFile(primaryFile) else null
+                        if (event.hasError() || uri == null) {
+                            primaryFailureReason = "primary stream finalize error=" + event.error +
+                                (event.cause?.localizedMessage?.let { ": $it" } ?: "")
+                        }
                         coordinator.onPrimaryFinalized(uri, event.hasError() || uri == null)
                         checkCoordinatorTerminal()
                     }
@@ -462,6 +470,7 @@ class CameraCaptureManager(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Primary camera prepare/start failed", e)
+            primaryFailureReason = "primary stream could not start: " + (e.localizedMessage ?: e.javaClass.simpleName)
             coordinator.onPrimaryStartFailure()
             _isRecordingStarting.value = false
             _isRecording.value = false
@@ -488,6 +497,10 @@ class CameraCaptureManager(
                         }
                         is VideoRecordEvent.Finalize -> {
                             val uri = if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) Uri.fromFile(secondaryFile) else null
+                            if (event.hasError() || uri == null) {
+                                secondaryFailureReason = "secondary stream finalize error=" + event.error +
+                                    (event.cause?.localizedMessage?.let { ": $it" } ?: "")
+                            }
                             coordinator.onSecondaryFinalized(uri, event.hasError() || uri == null)
                             checkCoordinatorTerminal()
                         }
@@ -495,6 +508,7 @@ class CameraCaptureManager(
                 }
             } catch (secEx: Exception) {
                 Log.e(TAG, "Secondary camera prepare/start failed", secEx)
+                secondaryFailureReason = "secondary stream could not start: " + (secEx.localizedMessage ?: secEx.javaClass.simpleName)
                 coordinator.onSecondaryStartFailure()
                 try { primaryRecording?.stop() } catch (_: Exception) {}
                 checkCoordinatorTerminal()
