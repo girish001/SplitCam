@@ -113,6 +113,7 @@ fun LocalVideoPlayer(
     var isPlaying by remember { mutableStateOf(true) }
     var userPlaybackIntent by remember { mutableStateOf(true) }
     val currentUserPlaybackIntent by rememberUpdatedState(userPlaybackIntent)
+    val currentIsRecording by rememberUpdatedState(isRecording)
 
     var isMuted by remember { mutableStateOf(false) }
     var volumeLevel by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
@@ -126,9 +127,12 @@ fun LocalVideoPlayer(
                 player.volume = 0f
                 player.pause()
             } else {
-                player.volume = if (isMuted) 0f else volumeLevel
+                // Restore the exact volume captured before recording, unless the user muted playback.
+                player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
                 if (currentUserPlaybackIntent) {
                     player.play()
+                } else {
+                    player.pause()
                 }
             }
         }
@@ -152,8 +156,10 @@ fun LocalVideoPlayer(
                     exoPlayer?.playWhenReady = false
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (currentUserPlaybackIntent) {
+                    if (currentUserPlaybackIntent && !currentIsRecording) {
                         exoPlayer?.playWhenReady = true
+                    } else {
+                        exoPlayer?.playWhenReady = false
                     }
                 }
                 else -> {}
@@ -171,9 +177,9 @@ fun LocalVideoPlayer(
             playbackErrorMsg = null
             val player = ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(currentVideo.uri))
-                volume = if (isMuted) 0f else volumeLevel
+                volume = if (isMuted || isRecording) 0f else volumeLevel
                 prepare()
-                playWhenReady = currentUserPlaybackIntent
+                playWhenReady = currentUserPlaybackIntent && !isRecording
 
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
