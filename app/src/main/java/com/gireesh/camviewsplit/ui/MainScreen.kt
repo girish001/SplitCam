@@ -157,6 +157,13 @@ fun MainScreen() {
     var localVideoPlaylist by remember { mutableStateOf<List<LocalVideoItem>>(emptyList()) }
     var currentLocalVideoIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isFullScreenBottomViewer by remember { mutableStateOf(false) }
+    var bottomViewerWidthFraction by remember {
+        mutableStateOf(prefs.getFloat("bottom_viewer_width", 1.0f).coerceIn(0.40f, 1.0f))
+    }
+
+    LaunchedEffect(bottomViewerWidthFraction) {
+        prefs.edit().putFloat("bottom_viewer_width", bottomViewerWidthFraction).apply()
+    }
 
     // Export Settings Bottom Sheet visibility state
     var showExportSettingsSheet by remember { mutableStateOf(false) }
@@ -321,9 +328,18 @@ fun MainScreen() {
 
     // Observing States
     val isCameraRecording by cameraCaptureManager.isRecording.collectAsState()
+    val isCameraRecordingStarting by cameraCaptureManager.isRecordingStarting.collectAsState()
+    val isCameraCaptureBusy = isCameraRecording || isCameraRecordingStarting
     val recordingDurationSeconds by cameraCaptureManager.recordingDurationSeconds.collectAsState()
     val cameraError by cameraCaptureManager.errorMessage.collectAsState()
     val isPhotoCaptureAvailable by cameraCaptureManager.isPhotoCaptureAvailable.collectAsState()
+    val isVideoCaptureAvailable by cameraCaptureManager.isVideoCaptureAvailable.collectAsState()
+    val hasAnyCameraSource =
+        effectiveConfig.topState.source is VideoSource.LiveCameraFront ||
+        effectiveConfig.topState.source is VideoSource.LiveCameraRear ||
+        effectiveBottomSource is VideoSource.LiveCameraFront ||
+        effectiveBottomSource is VideoSource.LiveCameraRear
+    val canStartCapture = !hasAnyCameraSource || isVideoCaptureAvailable
 
     val isExportingComposition by dualVideoComposer.isExporting.collectAsState()
     val exportProgress by dualVideoComposer.exportProgress.collectAsState()
@@ -445,7 +461,10 @@ fun MainScreen() {
 
     DisposableEffect(Unit) {
         onDispose {
+            // Do not leave CameraX sessions or Media3 Transformer work running after
+            // the screen that owns their callbacks has been disposed.
             cameraCaptureManager.release()
+            dualVideoComposer.cancelExport()
         }
     }
 
@@ -465,7 +484,7 @@ fun MainScreen() {
                     .verticalScroll(rememberScrollState())
             ) {
                     // Top Controls: Mode Selector, Layout Presets & Audio Controls
-                    if (!isCameraRecording && !isExportingComposition && selectedVideo == null && selectedPhoto == null) {
+                    if (!isCameraCaptureBusy && !isExportingComposition && selectedVideo == null && selectedPhoto == null) {
                         // Mode Selector Tab Row
                         Row(
                             modifier = Modifier
@@ -535,14 +554,14 @@ fun MainScreen() {
                                 AdjustableSplitLayout(
                                     splitRatio = config.splitRatio,
                                     onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
-                                    isRecording = isCameraRecording || isExportingComposition,
+                                    isRecording = isCameraCaptureBusy || isExportingComposition,
                                     isFullScreenBottom = isFullScreenBottomViewer,
                                     topContent = {
                                         InteractiveVideoViewport(
                                             title = "TOP",
                                             state = config.topState,
                                             previewView = topPreviewView,
-                                            isRecording = isCameraRecording || isExportingComposition,
+                                            isRecording = isCameraCaptureBusy || isExportingComposition,
                                             hasCameraPermission = hasCameraPermission,
                                             onRequestCameraPermissionClick = {
                                                 val perms = mutableListOf(
@@ -579,7 +598,7 @@ fun MainScreen() {
                                                 title = "BOTTOM",
                                                 state = config.bottomState,
                                                 previewView = bottomPreviewView,
-                                                isRecording = isCameraRecording || isExportingComposition,
+                                                isRecording = isCameraCaptureBusy || isExportingComposition,
                                                 hasCameraPermission = hasCameraPermission,
                                                 onRequestCameraPermissionClick = {
                                                     val perms = mutableListOf(
@@ -610,18 +629,27 @@ fun MainScreen() {
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                             BottomVideoViewer(
                                                 activeSource = activeBottomSource,
                                                 onSourceChange = { newSource -> activeBottomSource = newSource },
                                                 localVideoList = localVideoPlaylist,
                                                 currentLocalIndex = currentLocalVideoIndex,
                                                 isFullScreen = isFullScreenBottomViewer,
-                                                isRecording = isCameraRecording || isExportingComposition,
+                                                isRecording = isCameraCaptureBusy || isExportingComposition,
                                                 onLocalVideoListChange = { newList -> localVideoPlaylist = newList },
                                                 onLocalIndexChange = { newIdx -> currentLocalVideoIndex = newIdx },
                                                 onToggleFullScreenClick = { isFullScreenBottomViewer = !isFullScreenBottomViewer },
-                                                modifier = Modifier.fillMaxSize()
+                                                splitRatio = config.splitRatio,
+                                                onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
+                                                viewerWidthFraction = bottomViewerWidthFraction,
+                                                onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
+                                                modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
                                             )
+                                            }
                                         }
                                     },
                                     modifier = Modifier.fillMaxSize()
@@ -644,7 +672,7 @@ fun MainScreen() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // Photo Capture Button
-                                if (!isCameraRecording && !isExportingComposition) {
+                                if (!isCameraCaptureBusy && !isExportingComposition) {
                                     IconButton(
                                         onClick = {
                                             cameraCaptureManager.capturePhoto(
@@ -691,8 +719,10 @@ fun MainScreen() {
                                         }
 
                                         if (isCameraRecording) {
-                                            // Stop CameraX Recording & Export Clean Dual-Video Composition
+                                            // Stop only after CameraX confirms the recording has started.
                                             cameraCaptureManager.stopVideoRecording()
+                                        } else if (isCameraRecordingStarting) {
+                                            scope.launch { snackbarHostState.showSnackbar("Camera is starting. Please wait a moment.") }
                                         } else if (!isExportingComposition) {
                                             if (!isTopCamera && !isBottomCamera) {
                                                 // Combination 4: Gallery Video + Gallery Video (Direct Export)
@@ -705,7 +735,7 @@ fun MainScreen() {
                                                 }
 
                                                 scope.launch {
-                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS_SSS", Locale.US).format(System.currentTimeMillis())
                                                     val cleanFileName = "SplitCam_CLEAN_$timestamp.mp4"
                                                     val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                                     val cleanOutputFile = File(moviesDir, cleanFileName)
@@ -752,9 +782,17 @@ fun MainScreen() {
                                                             secondaryCameraUri = secondaryCameraUri
                                                         )
                                                         val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER))
+                                                        if (!resolved.isValid || resolved.topUri == null && resolved.bottomUri == null) {
+                                                            scope.launch {
+                                                                snackbarHostState.showSnackbar(
+                                                                    resolved.errorMessage ?: "Camera recording finished, but no valid video source was produced."
+                                                                )
+                                                            }
+                                                            return@startVideoRecording
+                                                        }
 
                                                         scope.launch {
-                                                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
                                                             val cleanFileName = "SplitCam_CLEAN_$timestamp.mp4"
                                                             val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                                             val cleanOutputFile = File(moviesDir, cleanFileName)
@@ -784,6 +822,12 @@ fun MainScreen() {
                                                                                 selectedVideo = newItem
                                                                                 snackbarHostState.showSnackbar(message)
                                                                             }
+                                                                        } else {
+                                                                            withContext(Dispatchers.Main) {
+                                                                                snackbarHostState.showSnackbar(
+                                                                                    "Video was created but Gallery save failed. File retained at: " + exportedFile.absolutePath
+                                                                                )
+                                                                            }
                                                                         }
                                                                     }
                                                                 },
@@ -800,6 +844,7 @@ fun MainScreen() {
                                             }
                                         }
                                     },
+                                    enabled = isCameraRecording || (!isCameraRecordingStarting && !isExportingComposition && canStartCapture),
                                     shape = CircleShape,
                                     color = Color.Transparent,
                                     modifier = Modifier
@@ -812,23 +857,31 @@ fun MainScreen() {
                                             .fillMaxSize()
                                             .background(
                                                 RecRed,
-                                                if (isCameraRecording) RoundedCornerShape(12.dp) else CircleShape
+                                                if (isCameraCaptureBusy) RoundedCornerShape(12.dp) else CircleShape
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                            contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
-                                        )
+                                        if (isCameraRecordingStarting) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 3.dp,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
+                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
                                     }
                                 }
 
                                 // Video Size / Export Settings Button
                                 IconButton(
                                     onClick = { showExportSettingsSheet = true },
-                                    enabled = !isCameraRecording && !isExportingComposition,
+                                    enabled = !isCameraCaptureBusy && !isExportingComposition,
                                     modifier = Modifier
                                         .size(52.dp)
                                         .background(DarkSurfaceElevated, CircleShape)
@@ -900,7 +953,7 @@ fun MainScreen() {
                             }
 
                             scope.launch {
-                                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+                                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
                                 val cleanFileName = "SplitCam_${customWidth}x${customHeight}_$timestamp.mp4"
                                 val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
                                 val cleanOutputFile = File(moviesDir, cleanFileName)

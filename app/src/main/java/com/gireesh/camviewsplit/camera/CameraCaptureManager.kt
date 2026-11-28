@@ -61,10 +61,16 @@ class CameraCaptureManager(
 
     private var primaryRecording: Recording? = null
     private var secondaryRecording: Recording? = null
+    private var recordingInProgress = false
+    private var releaseRequested = false
+    private var isReleased = false
     private var timerJob: Job? = null
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    private val _isRecordingStarting = MutableStateFlow(false)
+    val isRecordingStarting: StateFlow<Boolean> = _isRecordingStarting.asStateFlow()
 
     private val _recordingDurationSeconds = MutableStateFlow(0L)
     val recordingDurationSeconds: StateFlow<Long> = _recordingDurationSeconds.asStateFlow()
@@ -78,6 +84,9 @@ class CameraCaptureManager(
     private val _isPhotoCaptureAvailable = MutableStateFlow(false)
     val isPhotoCaptureAvailable: StateFlow<Boolean> = _isPhotoCaptureAvailable.asStateFlow()
 
+    private val _isVideoCaptureAvailable = MutableStateFlow(false)
+    val isVideoCaptureAvailable: StateFlow<Boolean> = _isVideoCaptureAvailable.asStateFlow()
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
@@ -88,6 +97,8 @@ class CameraCaptureManager(
     fun initializeCameraProvider(onReady: () -> Unit) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
         cameraProviderFuture.addListener({
+            // The async provider future may complete after the owning screen was disposed.
+            if (isReleased) return@addListener
             try {
                 cameraProvider = cameraProviderFuture.get()
                 checkConcurrentCameraSupport()
@@ -157,6 +168,7 @@ class CameraCaptureManager(
         topPreviewView: PreviewView?,
         bottomPreviewView: PreviewView?
     ) {
+        if (isReleased) return
         if (cameraProvider == null) {
             initializeCameraProvider {
                 syncCameraSourcesInternal(lifecycleOwner, topSource, bottomSource, topPreviewView, bottomPreviewView)
@@ -175,6 +187,12 @@ class CameraCaptureManager(
     ) {
         val provider = cameraProvider ?: return
 
+        // Rebinding/unbinding while CameraX is finalizing a recording can truncate the file.
+        if (recordingInProgress) {
+            _errorMessage.value = "Please wait for the current recording to finish before changing camera sources."
+            return
+        }
+
         val hasCameraPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.CAMERA
@@ -182,6 +200,7 @@ class CameraCaptureManager(
 
         if (!hasCameraPerm) {
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
             return
         }
 
@@ -196,6 +215,7 @@ class CameraCaptureManager(
             primaryVideoCapture = null
             secondaryVideoCapture = null
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
 
             if (isTopCamera && isBottomCamera) {
                 val topLens = if (topSource is VideoSource.LiveCameraFront) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
@@ -231,6 +251,7 @@ class CameraCaptureManager(
                 primaryCamera = concurrentCamera.cameras.getOrNull(0)
                 secondaryCamera = concurrentCamera.cameras.getOrNull(1)
 
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null && secondaryVideoCapture != null
                 Log.d(TAG, "Bound dual concurrent cameras successfully: Top lens $topLens, Bottom lens $bottomLens")
 
             } else if (isTopCamera && topPreviewView != null) {
@@ -246,6 +267,7 @@ class CameraCaptureManager(
 
                 primaryCamera = provider.bindToLifecycle(lifecycleOwner, cameraSelector, primaryPreview, imageCapture, primaryVideoCapture)
                 _isPhotoCaptureAvailable.value = true
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null
 
                 if (topLens == CameraSelector.LENS_FACING_BACK) {
                     primaryCamera?.cameraControl?.enableTorch(_isFlashOn.value)
@@ -264,6 +286,7 @@ class CameraCaptureManager(
 
                 primaryCamera = provider.bindToLifecycle(lifecycleOwner, cameraSelector, primaryPreview, imageCapture, primaryVideoCapture)
                 _isPhotoCaptureAvailable.value = true
+                _isVideoCaptureAvailable.value = primaryVideoCapture != null
 
                 if (bottomLens == CameraSelector.LENS_FACING_BACK) {
                     primaryCamera?.cameraControl?.enableTorch(_isFlashOn.value)
@@ -273,6 +296,7 @@ class CameraCaptureManager(
             Log.e(TAG, "Camera sync binding failed", e)
             _errorMessage.value = "Camera binding failed: ${e.localizedMessage}"
             _isPhotoCaptureAvailable.value = false
+            _isVideoCaptureAvailable.value = false
         }
     }
 
@@ -313,7 +337,7 @@ class CameraCaptureManager(
         }
 
         val capture = imageCapture!!
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
         val displayName = "SplitCam_IMG_$timestamp.jpg"
 
         val contentValues = ContentValues().apply {
@@ -355,20 +379,31 @@ class CameraCaptureManager(
         onSuccess: (primaryUri: Uri, secondaryUri: Uri?) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (isReleased) {
+            onError("Camera capture manager has already been released.")
+            return
+        }
         val primaryCapture = primaryVideoCapture ?: run {
             onError("Camera video recorder is not ready")
             return
         }
 
-        if (primaryRecording != null || _isRecording.value) {
+        if (recordingInProgress || primaryRecording != null || secondaryRecording != null) {
+            onError("A camera recording is still starting, recording, or finalizing.")
             return
         }
 
+        releaseRequested = false
+        recordingInProgress = true
+        _isRecordingStarting.value = true
+        _isRecording.value = false
         val isDual = secondaryVideoCapture != null
         val coordinator = CameraRecordingCoordinator()
         coordinator.prepareSession(isDual)
+        var primaryFailureReason: String? = null
+        var secondaryFailureReason: String? = null
 
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
         val primaryFile = File(context.cacheDir, "SplitCam_PRI_$timestamp.mp4")
         val secondaryFile = File(context.cacheDir, "SplitCam_SEC_$timestamp.mp4")
 
@@ -376,10 +411,16 @@ class CameraCaptureManager(
             if (coordinator.isTerminated) {
                 stopTimer()
                 _isRecording.value = false
+                _isRecordingStarting.value = false
                 try { primaryRecording?.close() } catch (_: Exception) {}
                 try { secondaryRecording?.close() } catch (_: Exception) {}
                 primaryRecording = null
                 secondaryRecording = null
+                recordingInProgress = false
+
+                if (releaseRequested) {
+                    releaseCameraBindings()
+                }
 
                 if (coordinator.markCallbackDelivered()) {
                     if (coordinator.isSuccessful) {
@@ -387,7 +428,9 @@ class CameraCaptureManager(
                     } else {
                         if (primaryFile.exists()) try { primaryFile.delete() } catch (_: Exception) {}
                         if (secondaryFile.exists()) try { secondaryFile.delete() } catch (_: Exception) {}
-                        onError("Camera recording failed: one or more camera streams failed to record.")
+                        val reasons = listOfNotNull(primaryFailureReason, secondaryFailureReason)
+                        val detail = reasons.joinToString("; ").ifBlank { "CameraX did not produce a valid recording file." }
+                        onError("Camera recording failed: $detail")
                     }
                 }
             }
@@ -409,12 +452,17 @@ class CameraCaptureManager(
                 when (event) {
                     is VideoRecordEvent.Start -> {
                         coordinator.onPrimaryStartSuccess()
+                        _isRecordingStarting.value = false
                         _isRecording.value = true
                         _recordingDurationSeconds.value = 0L
                         startTimer()
                     }
                     is VideoRecordEvent.Finalize -> {
                         val uri = if (!event.hasError() && primaryFile.exists() && primaryFile.length() > 0) Uri.fromFile(primaryFile) else null
+                        if (event.hasError() || uri == null) {
+                            primaryFailureReason = "primary stream finalize error=" + event.error +
+                                (event.cause?.localizedMessage?.let { ": $it" } ?: "")
+                        }
                         coordinator.onPrimaryFinalized(uri, event.hasError() || uri == null)
                         checkCoordinatorTerminal()
                     }
@@ -422,7 +470,10 @@ class CameraCaptureManager(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Primary camera prepare/start failed", e)
+            primaryFailureReason = "primary stream could not start: " + (e.localizedMessage ?: e.javaClass.simpleName)
             coordinator.onPrimaryStartFailure()
+            _isRecordingStarting.value = false
+            _isRecording.value = false
             if (isDual) coordinator.onSecondaryStartFailure()
             checkCoordinatorTerminal()
             return
@@ -431,10 +482,13 @@ class CameraCaptureManager(
         val secondaryCapture = secondaryVideoCapture
         if (secondaryCapture != null) {
             try {
-                var secondaryPrep = secondaryCapture.output.prepareRecording(context, FileOutputOptions.Builder(secondaryFile).build())
-                if (hasAudio) {
-                    try { secondaryPrep = secondaryPrep.withAudioEnabled() } catch (_: Exception) {}
-                }
+                // The primary stream owns the single microphone track. Enabling audio on
+                // both concurrent CameraX recordings can contend for the mic and duplicate it
+                // in the final composition.
+                val secondaryPrep = secondaryCapture.output.prepareRecording(
+                    context,
+                    FileOutputOptions.Builder(secondaryFile).build()
+                )
 
                 secondaryRecording = secondaryPrep.start(ContextCompat.getMainExecutor(context)) { event ->
                     when (event) {
@@ -443,6 +497,10 @@ class CameraCaptureManager(
                         }
                         is VideoRecordEvent.Finalize -> {
                             val uri = if (!event.hasError() && secondaryFile.exists() && secondaryFile.length() > 0) Uri.fromFile(secondaryFile) else null
+                            if (event.hasError() || uri == null) {
+                                secondaryFailureReason = "secondary stream finalize error=" + event.error +
+                                    (event.cause?.localizedMessage?.let { ": $it" } ?: "")
+                            }
                             coordinator.onSecondaryFinalized(uri, event.hasError() || uri == null)
                             checkCoordinatorTerminal()
                         }
@@ -450,6 +508,7 @@ class CameraCaptureManager(
                 }
             } catch (secEx: Exception) {
                 Log.e(TAG, "Secondary camera prepare/start failed", secEx)
+                secondaryFailureReason = "secondary stream could not start: " + (secEx.localizedMessage ?: secEx.javaClass.simpleName)
                 coordinator.onSecondaryStartFailure()
                 try { primaryRecording?.stop() } catch (_: Exception) {}
                 checkCoordinatorTerminal()
@@ -470,20 +529,42 @@ class CameraCaptureManager(
         }
     }
 
+    /**
+     * Requests teardown without invalidating CameraX Recording handles before their
+     * VideoRecordEvent.Finalize callbacks arrive. This also covers STARTING, where
+     * _isRecording has not become true yet.
+     */
     fun release() {
-        if (_isRecording.value) {
+        isReleased = true
+        if (recordingInProgress || primaryRecording != null || secondaryRecording != null) {
+            releaseRequested = true
             stopVideoRecording()
+            return
         }
+        releaseCameraBindings()
+    }
+
+    private fun releaseCameraBindings() {
         stopTimer()
         try {
             cameraProvider?.unbindAll()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "Camera unbind during release failed", e)
+        }
         primaryCamera = null
         secondaryCamera = null
+        primaryPreview = null
+        secondaryPreview = null
         imageCapture = null
+        primaryVideoCapture = null
+        secondaryVideoCapture = null
         primaryRecording = null
         secondaryRecording = null
+        recordingInProgress = false
+        releaseRequested = false
         _isPhotoCaptureAvailable.value = false
+        _isVideoCaptureAvailable.value = false
+        _isRecordingStarting.value = false
         _isRecording.value = false
     }
 

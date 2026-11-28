@@ -84,7 +84,7 @@ object CompositionTransformEngine {
         if (sectionState.contentScaleMode == ContentScaleMode.FILL) {
             aspectScaleX = maxOf(1.0f, srcAR / secAR)
             aspectScaleY = maxOf(1.0f, secAR / srcAR)
-        } else { // FIT
+        } else { // FIT after the media view's full-viewport base mapping.
             aspectScaleX = minOf(1.0f, srcAR / secAR)
             aspectScaleY = minOf(1.0f, secAR / srcAR)
         }
@@ -93,9 +93,11 @@ object CompositionTransformEngine {
         val finalScaleX = aspectScaleX * zoom
         val finalScaleY = aspectScaleY * zoom
 
-        // Calculate pan fractions relative to the interactive viewport
-        val panFracX = (sectionState.panOffset.x / interactiveViewportWidthPx.coerceAtLeast(1f)).coerceIn(-1.5f, 1.5f)
-        val panFracY = (sectionState.panOffset.y / interactiveViewportHeightPx.coerceAtLeast(1f)).coerceIn(-1.5f, 1.5f)
+        // panOffset is stored as a viewport-independent fraction, not physical pixels.
+        // This makes the same user gesture produce identical preview and export transforms
+        // across devices with different screen densities and viewport dimensions.
+        val panFracX = sectionState.panOffset.x.coerceIn(-1.5f, 1.5f)
+        val panFracY = sectionState.panOffset.y.coerceIn(-1.5f, 1.5f)
 
         val composePanX = panFracX * viewportWidthPx
         val composePanY = panFracY * viewportHeightPx

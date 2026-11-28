@@ -13,7 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +40,10 @@ fun BottomVideoViewer(
     onLocalVideoListChange: (List<LocalVideoItem>) -> Unit,
     onLocalIndexChange: (Int) -> Unit,
     onToggleFullScreenClick: () -> Unit,
+    splitRatio: Float = 0.5f,
+    onSplitRatioChange: (Float) -> Unit = {},
+    viewerWidthFraction: Float = 1.0f,
+    onViewerWidthFractionChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -85,6 +95,51 @@ fun BottomVideoViewer(
             onSourceSelected = onSourceChange,
             modifier = Modifier.fillMaxWidth()
         )
+
+        // Direct bottom-viewer size control. The value is the bottom section's
+        // percentage; AdjustableSplitLayout stores the complementary top ratio.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Bottom " + ((1f - splitRatio) * 100f).toInt() + "%",
+                color = com.gireesh.camviewsplit.ui.theme.TextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = (1f - splitRatio).coerceIn(0.20f, 0.80f),
+                onValueChange = { bottomRatio -> onSplitRatioChange(1f - bottomRatio) },
+                valueRange = 0.20f..0.80f,
+                enabled = !isRecording,
+                modifier = Modifier.weight(1f).height(28.dp)
+            )
+            Text(
+                text = "Top " + (splitRatio * 100f).toInt() + "%",
+                color = com.gireesh.camviewsplit.ui.theme.TextSecondary,
+                fontSize = 10.sp
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Viewer width " + (viewerWidthFraction * 100f).toInt() + "%",
+                color = com.gireesh.camviewsplit.ui.theme.TextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = viewerWidthFraction.coerceIn(0.40f, 1.0f),
+                onValueChange = onViewerWidthFractionChange,
+                valueRange = 0.40f..1.0f,
+                enabled = !isRecording,
+                modifier = Modifier.weight(1f).height(28.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 

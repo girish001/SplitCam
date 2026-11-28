@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,9 @@ import com.gireesh.camviewsplit.ui.theme.CyanPrimary
 import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
 import com.gireesh.camviewsplit.ui.theme.TealAccent
+import com.gireesh.camviewsplit.util.CompositionTransformEngine
+import com.gireesh.camviewsplit.util.SectionTransformResult
+import com.gireesh.camviewsplit.util.SourceVideoDimensions
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -85,6 +90,16 @@ fun InteractiveVideoViewport(
 
     // ExoPlayer for imported gallery videos
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var galleryDimensions by remember { mutableStateOf(SourceVideoDimensions(isValid = false)) }
+    LaunchedEffect(state.source) {
+        val galleryUri = (state.source as? VideoSource.GalleryVideo)?.uri
+        galleryDimensions = if (galleryUri != null) {
+            CompositionTransformEngine.retrieveMediaDimensionsAsync(context, galleryUri)
+        } else {
+            SourceVideoDimensions(isValid = false)
+        }
+    }
 
     val isCameraSource = state.source is VideoSource.LiveCameraFront || state.source is VideoSource.LiveCameraRear
     val isGallerySource = state.source is VideoSource.GalleryVideo
@@ -111,9 +126,32 @@ fun InteractiveVideoViewport(
         }
     }
 
-    // Update ExoPlayer volume when mute state changes
-    LaunchedEffect(state.isMuted) {
+    // Composition gallery audio is an intentional part of the composed source.
+    // Only the separate bottom viewer is paused for recording audio isolation.
+    LaunchedEffect(state.isMuted, exoPlayer) {
         exoPlayer?.volume = if (state.isMuted) 0f else 1f
+    }
+
+    val previewTransform = remember(state, galleryDimensions, viewportSize, isGallerySource) {
+        if (isGallerySource && galleryDimensions.isValid && viewportSize.width > 0 && viewportSize.height > 0) {
+            CompositionTransformEngine.calculateTransform(
+                sectionState = state,
+                sourceDimensions = galleryDimensions,
+                viewportWidthPx = viewportSize.width.toFloat(),
+                viewportHeightPx = viewportSize.height.toFloat(),
+                interactiveViewportWidthPx = viewportSize.width.toFloat(),
+                interactiveViewportHeightPx = viewportSize.height.toFloat()
+            )
+        } else {
+            SectionTransformResult(
+                scaleX = state.zoomScale,
+                scaleY = state.zoomScale,
+                normPanX = state.panOffset.x.coerceIn(-1.5f, 1.5f) * 2f,
+                normPanY = -state.panOffset.y.coerceIn(-1.5f, 1.5f) * 2f,
+                composePanX = state.panOffset.x * viewportSize.width,
+                composePanY = state.panOffset.y * viewportSize.height
+            )
+        }
     }
 
     Box(
@@ -121,10 +159,16 @@ fun InteractiveVideoViewport(
             .fillMaxSize()
             .clipToBounds()
             .background(Color.Black)
+            .onSizeChanged { viewportSize = it }
             .pointerInput(state, isRecording) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
-                    val newPan = state.panOffset + pan
+                    // Persist pan as a normalized fraction so export uses the same movement
+                    // regardless of the physical preview viewport size.
+                    val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
+                        pan.x / size.width.coerceAtLeast(1).toFloat(),
+                        pan.y / size.height.coerceAtLeast(1).toFloat()
+                    )
                     onStateChange(
                         state.copy(
                             zoomScale = newZoom,
@@ -139,10 +183,10 @@ fun InteractiveVideoViewport(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(
-                    scaleX = state.zoomScale,
-                    scaleY = state.zoomScale,
-                    translationX = state.panOffset.x,
-                    translationY = state.panOffset.y
+                    scaleX = previewTransform.scaleX,
+                    scaleY = previewTransform.scaleY,
+                    translationX = previewTransform.composePanX,
+                    translationY = previewTransform.composePanY
                 )
         ) {
             when {
@@ -199,20 +243,14 @@ fun InteractiveVideoViewport(
                             PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
-                                resizeMode = if (state.contentScaleMode == ContentScaleMode.FILL) {
-                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                } else {
-                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
+                                // Aspect fitting/cropping is handled by the shared transform engine.
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                             }
                         },
                         update = { view ->
                             view.player = exoPlayer
-                            view.resizeMode = if (state.contentScaleMode == ContentScaleMode.FILL) {
-                                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            } else {
-                                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            }
+                            // Aspect fitting/cropping is handled by the shared transform engine.
+                            view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                         },
                         modifier = Modifier.fillMaxSize()
                     )

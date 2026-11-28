@@ -113,23 +113,29 @@ fun LocalVideoPlayer(
     var isPlaying by remember { mutableStateOf(true) }
     var userPlaybackIntent by remember { mutableStateOf(true) }
     val currentUserPlaybackIntent by rememberUpdatedState(userPlaybackIntent)
+    val currentIsRecording by rememberUpdatedState(isRecording)
 
     var isMuted by remember { mutableStateOf(false) }
     var volumeLevel by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
     var previousVolumeBeforeRecording by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
 
-    // Mute/Pause Local Video Player while camera recording is active for audio isolation
+    // Capture the pre-recording volume only once per recording transition. A track
+    // change during recording must not overwrite this snapshot with the forced mute value.
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
+        }
+    }
+
+    // Any player created or replaced during recording is immediately muted and paused.
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                previousVolumeBeforeRecording = player.volume
                 player.volume = 0f
                 player.pause()
             } else {
-                player.volume = if (isMuted) 0f else volumeLevel
-                if (currentUserPlaybackIntent) {
-                    player.play()
-                }
+                player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
+                if (currentUserPlaybackIntent) player.play() else player.pause()
             }
         }
     }
@@ -152,8 +158,10 @@ fun LocalVideoPlayer(
                     exoPlayer?.playWhenReady = false
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (currentUserPlaybackIntent) {
+                    if (currentUserPlaybackIntent && !currentIsRecording) {
                         exoPlayer?.playWhenReady = true
+                    } else {
+                        exoPlayer?.playWhenReady = false
                     }
                 }
                 else -> {}
@@ -171,9 +179,9 @@ fun LocalVideoPlayer(
             playbackErrorMsg = null
             val player = ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(currentVideo.uri))
-                volume = if (isMuted) 0f else volumeLevel
+                volume = if (isMuted || isRecording) 0f else volumeLevel
                 prepare()
-                playWhenReady = currentUserPlaybackIntent
+                playWhenReady = currentUserPlaybackIntent && !isRecording
 
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
@@ -425,14 +433,17 @@ fun LocalVideoPlayer(
 
                                 // Play / Pause
                                 IconButton(
+                                    enabled = !isRecording,
                                     onClick = {
-                                        exoPlayer?.let { p ->
-                                            if (p.isPlaying) {
-                                                userPlaybackIntent = false
-                                                p.pause()
-                                            } else {
-                                                userPlaybackIntent = true
-                                                p.play()
+                                        if (!isRecording) {
+                                            exoPlayer?.let { p ->
+                                                if (p.isPlaying) {
+                                                    userPlaybackIntent = false
+                                                    p.pause()
+                                                } else {
+                                                    userPlaybackIntent = true
+                                                    p.play()
+                                                }
                                             }
                                         }
                                     },
@@ -471,9 +482,12 @@ fun LocalVideoPlayer(
 
                                 // Mute Toggle
                                 IconButton(
+                                    enabled = !isRecording,
                                     onClick = {
-                                        isMuted = !isMuted
-                                        exoPlayer?.volume = if (isMuted) 0f else 1f
+                                        if (!isRecording) {
+                                            isMuted = !isMuted
+                                            exoPlayer?.volume = if (isMuted) 0f else 1f
+                                        }
                                     },
                                     modifier = Modifier.size(32.dp)
                                 ) {

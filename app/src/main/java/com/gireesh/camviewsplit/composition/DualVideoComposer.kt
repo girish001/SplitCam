@@ -41,8 +41,12 @@ class DualVideoComposer(
 ) {
     private val TAG = "DualVideoComposer"
 
+    private val exportLock = Any()
     private var activeTransformer: Transformer? = null
     private var progressJob: Job? = null
+    private var exportSessionId = 0L
+    private var exportInProgress = false
+    private var cancellationRequested = false
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
@@ -71,13 +75,23 @@ class DualVideoComposer(
         onSuccess: (File) -> Unit,
         onError: (String) -> Unit
     ) {
-        if (_isExporting.value) {
-            onError("Export is already in progress.")
+        if (topVideoUri == null && bottomVideoUri == null) {
+            onError("No video sources selected for composition.")
             return
         }
 
-        if (topVideoUri == null && bottomVideoUri == null) {
-            onError("No video sources selected for composition.")
+        val sessionId = synchronized(exportLock) {
+            if (exportInProgress) {
+                null
+            } else {
+                exportInProgress = true
+                cancellationRequested = false
+                exportSessionId += 1L
+                exportSessionId
+            }
+        }
+        if (sessionId == null) {
+            onError("Export is already in progress or finalizing.")
             return
         }
 
@@ -87,12 +101,24 @@ class DualVideoComposer(
         scope.launch {
             var isCallbackDelivered = false
 
-            fun deliverError(msg: String) {
-                if (!isCallbackDelivered) {
-                    isCallbackDelivered = true
+            fun finishSession(): Boolean = synchronized(exportLock) {
+                if (exportSessionId != sessionId || !exportInProgress) {
+                    false
+                } else {
+                    // Publish the terminal state before releasing the reservation so
+                    // a new session cannot be hidden by stale cleanup from this one.
                     _isExporting.value = false
-                    activeTransformer = null
                     stopProgressTracking()
+                    activeTransformer = null
+                    cancellationRequested = false
+                    exportInProgress = false
+                    true
+                }
+            }
+
+            fun deliverError(msg: String) {
+                if (!isCallbackDelivered && finishSession()) {
+                    isCallbackDelivered = true
                     if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
                     _errorMessage.value = msg
                     scope.launch(Dispatchers.Main) { onError(msg) }
@@ -100,11 +126,30 @@ class DualVideoComposer(
             }
 
             fun deliverSuccess() {
-                if (!isCallbackDelivered) {
-                    isCallbackDelivered = true
-                    _isExporting.value = false
-                    activeTransformer = null
-                    stopProgressTracking()
+                if (isCallbackDelivered) return
+                // Read cancellation and close the reservation under the same lock. This
+                // prevents a cancel request slipping between a separate check and finish.
+                val wasCancelled: Boolean? = synchronized(exportLock) {
+                    if (exportSessionId != sessionId || !exportInProgress) {
+                        null
+                    } else {
+                        val cancelled = cancellationRequested
+                        _isExporting.value = false
+                        stopProgressTracking()
+                        activeTransformer = null
+                        cancellationRequested = false
+                        exportInProgress = false
+                        cancelled
+                    }
+                }
+                if (wasCancelled == null) return
+                isCallbackDelivered = true
+                if (wasCancelled) {
+                    if (outputFile.exists()) try { outputFile.delete() } catch (_: Exception) {}
+                    val message = "Export cancelled."
+                    _errorMessage.value = message
+                    scope.launch(Dispatchers.Main) { onError(message) }
+                } else {
                     scope.launch(Dispatchers.Main) { onSuccess(outputFile) }
                 }
             }
@@ -235,11 +280,20 @@ class DualVideoComposer(
                     .addListener(listener)
                     .build()
 
-                activeTransformer = transformer
-
-                withContext(Dispatchers.Main) {
-                    transformer.start(composition, outputFile.absolutePath)
-                    startProgressTracking(transformer)
+                val cancelledBeforeStart = withContext(Dispatchers.Main) {
+                    synchronized(exportLock) {
+                        if (exportSessionId != sessionId || cancellationRequested) {
+                            true
+                        } else {
+                            activeTransformer = transformer
+                            transformer.start(composition, outputFile.absolutePath)
+                            startProgressTracking(transformer)
+                            false
+                        }
+                    }
+                }
+                if (cancelledBeforeStart) {
+                    deliverError("Export cancelled.")
                 }
 
             } catch (e: Exception) {
@@ -249,11 +303,24 @@ class DualVideoComposer(
         }
     }
 
+    /**
+     * Requests cancellation but keeps the export reserved until Media3 reports a terminal
+     * callback. A second export cannot start while Transformer is still cleaning up.
+     */
     fun cancelExport() {
-        activeTransformer?.cancel()
-        activeTransformer = null
-        _isExporting.value = false
-        stopProgressTracking()
+        val transformer = synchronized(exportLock) {
+            if (!exportInProgress) return
+            cancellationRequested = true
+            activeTransformer
+        }
+        // If preparation is still running, the export coroutine observes the request
+        // immediately before Transformer.start() and terminates without starting it.
+        try {
+            transformer?.cancel()
+        } catch (e: IllegalStateException) {
+            // The terminal callback may win the race after the cancellation request.
+            Log.d(TAG, "Transformer completed while cancellation was being dispatched", e)
+        }
     }
 
     private fun startProgressTracking(transformer: Transformer) {

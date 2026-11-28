@@ -2,6 +2,7 @@ package com.gireesh.camviewsplit
 
 import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
 import com.gireesh.camviewsplit.data.ImportDetails
+import com.gireesh.camviewsplit.data.canonicalImportExtension
 import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
@@ -274,39 +275,21 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testMimeSubtypeCanonicalExtensionSelection() {
-        val mimeExtMap = mapOf(
-            "image/jpeg" to ".jpg",
-            "image/png" to ".png",
-            "image/webp" to ".webp",
-            "video/mp4" to ".mp4",
-            "video/x-matroska" to ".mkv",
-            "video/webm" to ".webm"
-        )
+    fun testProductionCanonicalImportExtensionSelection() {
+        assertEquals(".png", canonicalImportExtension(ImportDetails("photo.gif", false, true, "image/png")))
+        assertEquals(".mp4", canonicalImportExtension(ImportDetails("video.avi", true, true, "video/mp4")))
+        assertEquals(".jpg", canonicalImportExtension(ImportDetails("photo.jpg", false, true, "")))
+        assertEquals(".mp4", canonicalImportExtension(ImportDetails("video.mp4", true, true, "")))
+        assertEquals(".mkv", canonicalImportExtension(ImportDetails("video.mkv", true, true, "video/x-matroska")))
+        assertEquals(".mov", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/quicktime")))
+        assertEquals(".mpeg", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/mpeg")))
+        assertEquals(".3g2", canonicalImportExtension(ImportDetails("video.bin", true, true, "video/3gpp2")))
 
-        fun selectExtension(mimeType: String, isVideo: Boolean, rawExt: String): String {
-            return if (mimeType.isNotEmpty()) {
-                mimeExtMap[mimeType] ?: if (isVideo) ".mp4" else ".jpg"
-            } else {
-                if (isVideo) {
-                    if (rawExt in setOf("mp4", "mkv", "webm")) ".$rawExt" else ".mp4"
-                } else {
-                    if (rawExt in setOf("jpg", "png", "webp")) ".$rawExt" else ".jpg"
-                }
-            }
-        }
-
-        // image/png with filename photo.gif -> derives .png
-        assertEquals(".png", selectExtension("image/png", false, "gif"))
-
-        // video/mp4 with filename video.avi -> derives .mp4
-        assertEquals(".mp4", selectExtension("video/mp4", true, "avi"))
-
-        // Missing MIME with .jpg -> derives .jpg
-        assertEquals(".jpg", selectExtension("", false, "jpg"))
-
-        // Missing MIME with .mp4 -> derives .mp4
-        assertEquals(".mp4", selectExtension("", true, "mp4"))
+        // Never label an unknown or ambiguous MIME type as a default JPEG/MP4.
+        assertNull(canonicalImportExtension(ImportDetails("document.jpg", false, false, "application/pdf")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.jpg", false, true, "image/unknown")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.mp4", true, true, "video/unknown")))
+        assertNull(canonicalImportExtension(ImportDetails("unknown.bin", false, true, "")))
     }
 
     @Test
@@ -618,8 +601,29 @@ class SourceRoutingTest {
             viewportHeightPx = 960f
         )
 
-        assertTrue(fillParams.scaleX >= fitParams.scaleX)
-        assertTrue(fillParams.scaleY >= fitParams.scaleY)
+        // The PlayerView base mapping fills the viewport; FIT reduces the excess
+        // vertical dimension for landscape content, while FILL crops by expanding X.
+        assertEquals(1.0f, fitParams.scaleX, 0.01f)
+        assertEquals(0.6328f, fitParams.scaleY, 0.01f)
+        assertEquals(1.0f, fillParams.scaleY, 0.01f)
+        assertTrue(fillParams.scaleX > fitParams.scaleX)
+
+        val portraitFit = CompositionTransformEngine.calculateTransform(
+            sectionState = fitState,
+            sourceDimensions = SourceVideoDimensions(1080, 1920, 0),
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+        val portraitFill = CompositionTransformEngine.calculateTransform(
+            sectionState = fillState,
+            sourceDimensions = SourceVideoDimensions(1080, 1920, 0),
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+        assertEquals(0.5f, portraitFit.scaleX, 0.01f)
+        assertEquals(1.0f, portraitFit.scaleY, 0.01f)
+        assertEquals(1.0f, portraitFill.scaleX, 0.01f)
+        assertEquals(2.0f, portraitFill.scaleY, 0.01f)
     }
 
     @Test
@@ -745,7 +749,8 @@ class SourceRoutingTest {
     fun testPreviewAndExportPanEquivalence() {
         val sectionState = VideoSectionState(
             zoomScale = 1.2f,
-            panOffset = androidx.compose.ui.geometry.Offset(108f, -192f)
+            // Pan is stored as a normalized viewport fraction.
+            panOffset = androidx.compose.ui.geometry.Offset(0.1f, -0.2f)
         )
         val dims = SourceVideoDimensions(1080, 1920, 0)
 
@@ -776,6 +781,41 @@ class SourceRoutingTest {
         // Compare preview normalized pan fraction with export normalized pan fraction
         assertEquals(previewTransform.normPanX, exportTransform.normPanX, 0.001f)
         assertEquals(previewTransform.normPanY, exportTransform.normPanY, 0.001f)
+    }
+
+    @Test
+    fun testNormalizedPanIsIndependentOfPreviewAndExportViewportSize() {
+        val sectionState = VideoSectionState(
+            zoomScale = 1.4f,
+            panOffset = androidx.compose.ui.geometry.Offset(0.12f, -0.18f)
+        )
+        val dimensions = SourceVideoDimensions(1920, 1080, 0)
+
+        val phonePreview = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 360f,
+            viewportHeightPx = 320f
+        )
+        val tabletPreview = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 720f,
+            viewportHeightPx = 640f
+        )
+        val export = CompositionTransformEngine.calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = dimensions,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 960f
+        )
+
+        assertEquals(phonePreview.normPanX, tabletPreview.normPanX, 0.0001f)
+        assertEquals(phonePreview.normPanY, tabletPreview.normPanY, 0.0001f)
+        assertEquals(phonePreview.normPanX, export.normPanX, 0.0001f)
+        assertEquals(phonePreview.normPanY, export.normPanY, 0.0001f)
+        assertEquals(phonePreview.composePanX * 2f, tabletPreview.composePanX, 0.0001f)
+        assertEquals(phonePreview.composePanY * 2f, tabletPreview.composePanY, 0.0001f)
     }
 
     @Test
