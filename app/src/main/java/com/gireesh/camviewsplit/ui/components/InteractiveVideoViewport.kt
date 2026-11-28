@@ -128,17 +128,23 @@ fun InteractiveVideoViewport(
         }
     }
 
-    // Pause gallery playback for the full duration of camera recording and restore its
-    // previous play intent afterwards. The volume effect below also prevents audio leakage.
+    // Capture playback intent once per recording transition. A gallery source change
+    // during recording must not replace the saved state with the already-paused state.
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            galleryWasPlayingBeforeRecording = exoPlayer?.playWhenReady ?: false
+        }
+    }
+
+    // Newly selected gallery items are also paused/muted while recording.
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                galleryWasPlayingBeforeRecording = player.playWhenReady
                 player.volume = 0f
                 player.pause()
             } else {
                 player.volume = if (state.isMuted) 0f else 1f
-                if (galleryWasPlayingBeforeRecording) player.play()
+                if (galleryWasPlayingBeforeRecording) player.play() else player.pause()
             }
         }
     }
