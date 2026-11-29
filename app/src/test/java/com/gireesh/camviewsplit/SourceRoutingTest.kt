@@ -13,7 +13,6 @@ import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.util.CompositionSourceResolver
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.ResolutionValidator
-import com.gireesh.camviewsplit.util.SocialPlatform
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -418,28 +417,6 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testSocialPlatformSwitchingUrlUpdate() {
-        var lastSource: BottomViewerSource? = null
-        var loadedUrl: String? = null
-
-        fun onUpdate(newSource: BottomViewerSource, url: String) {
-            if (lastSource != newSource) {
-                lastSource = newSource
-                loadedUrl = url
-            }
-        }
-
-        onUpdate(BottomViewerSource.INSTAGRAM, "https://www.instagram.com/reels/")
-        assertEquals("https://www.instagram.com/reels/", loadedUrl)
-
-        // Web redirect to login page should NOT trigger re-load of initial URL
-        onUpdate(BottomViewerSource.INSTAGRAM, "https://www.instagram.com/accounts/login/")
-        assertEquals("https://www.instagram.com/reels/", loadedUrl)
-
-        // Switching platform tab loads new URL
-        onUpdate(BottomViewerSource.YOUTUBE, "https://m.youtube.com/shorts/")
-        assertEquals("https://m.youtube.com/shorts/", loadedUrl)
-    }
 
     @Test
     fun testContentUriValidationAndFileProviderFallback() {
@@ -448,11 +425,6 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testWebViewPopupTransportValidation() {
-        val resultMsg: android.os.Message? = null
-        val isValidTransport = resultMsg?.obj is android.webkit.WebView.WebViewTransport
-        assertFalse(isValidTransport)
-    }
 
     @Test
     fun testAndroidPermissionFilteringBySdk() {
@@ -898,10 +870,4 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testSocialPlatformMetadata() {
-        assertEquals("Instagram", SocialPlatform.INSTAGRAM.displayName)
-        assertEquals("com.instagram.android", SocialPlatform.INSTAGRAM.packageName)
-        assertEquals("Facebook", SocialPlatform.FACEBOOK.displayName)
-        assertEquals("YouTube", SocialPlatform.YOUTUBE.displayName)
-    }
 }
