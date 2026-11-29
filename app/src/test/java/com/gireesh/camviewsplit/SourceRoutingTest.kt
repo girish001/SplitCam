@@ -416,14 +416,10 @@ class SourceRoutingTest {
     }
 
     @Test
-
-    @Test
     fun testContentUriValidationAndFileProviderFallback() {
         val packageProviderAuthority = "com.gireesh.camviewsplit.fileprovider"
         assertTrue(packageProviderAuthority.endsWith(".fileprovider"))
     }
-
-    @Test
 
     @Test
     fun testAndroidPermissionFilteringBySdk() {
@@ -868,5 +864,4 @@ class SourceRoutingTest {
         assertTrue(tooLarge.errorMessage!!.contains("cannot exceed 4096px"))
     }
 
-    @Test
 }
