@@ -96,7 +96,6 @@ import com.gireesh.camviewsplit.ui.components.GallerySection
 import com.gireesh.camviewsplit.ui.components.InteractiveVideoViewport
 import com.gireesh.camviewsplit.ui.components.LayoutPresetBar
 import com.gireesh.camviewsplit.ui.components.PhotoViewer
-import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.model.OperatingMode
 import com.gireesh.camviewsplit.model.RecordingSession
@@ -152,7 +151,6 @@ fun MainScreen() {
     var currentOperatingMode by remember { mutableStateOf(OperatingMode.LOCAL_VIDEO_VIEWER) }
 
     // Bottom Section Viewer States (Local Storage only)
-    var activeBottomSource by remember { mutableStateOf(BottomViewerSource.LOCAL_STORAGE) }
     var localVideoPlaylist by remember { mutableStateOf<List<LocalVideoItem>>(emptyList()) }
     var currentLocalVideoIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isFullScreenBottomViewer by remember { mutableStateOf(false) }
@@ -633,7 +631,7 @@ fun MainScreen() {
                                                 contentAlignment = Alignment.Center
                                             ) {
                                             BottomVideoViewer(
-                                                                                                localVideoList = localVideoPlaylist,
+                                                localVideoList = localVideoPlaylist,
                                                 currentLocalIndex = currentLocalVideoIndex,
                                                 isFullScreen = isFullScreenBottomViewer,
                                                 isRecording = isCameraCaptureBusy || isExportingComposition,
