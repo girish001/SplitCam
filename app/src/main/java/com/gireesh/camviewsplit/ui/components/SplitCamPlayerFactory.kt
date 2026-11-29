@@ -28,7 +28,11 @@ fun createSplitCamPlayer(context: Context): ExoPlayer {
         Build.PRODUCT.contains("sdk_gphone", ignoreCase = true)
 
     val codecSelector = if (isEmulator) {
-        MediaCodecSelector.PREFER_SOFTWARE
+        MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            MediaCodecSelector.DEFAULT
+                .getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                .sortedByDescending { it.softwareOnly }
+        }
     } else {
         MediaCodecSelector.DEFAULT
     }
