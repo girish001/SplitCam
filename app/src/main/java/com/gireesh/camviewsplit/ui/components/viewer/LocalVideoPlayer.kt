@@ -338,7 +338,7 @@ fun LocalVideoPlayer(
                         },
                         update = { view ->
                             view.player = exoPlayer
-                            view.resizeMode = if (scaleMode == ContentScaleMode.FILL) {
+                            view.resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
                                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             } else {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT
