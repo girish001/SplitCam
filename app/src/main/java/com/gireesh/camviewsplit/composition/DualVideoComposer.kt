@@ -1,6 +1,7 @@
 package com.gireesh.camviewsplit.composition
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
@@ -175,6 +176,22 @@ class DualVideoComposer(
                 }
 
                 val sequences = mutableListOf<EditedMediaItemSequence>()
+                // The local viewer should contribute only for the camera recording's
+                // duration. This keeps the saved split video aligned with the recording
+                // instead of extending it to the full length of the selected source clip.
+                val topDurationMs = topVideoUri?.let { uri ->
+                    withContext(Dispatchers.IO) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        } catch (_: Exception) {
+                            0L
+                        } finally {
+                            try { retriever.release() } catch (_: Exception) {}
+                        }
+                    }
+                } ?: 0L
 
                 // Top Video Sequence
                 if (topVideoUri != null) {
@@ -214,7 +231,16 @@ class DualVideoComposer(
 
                 // Bottom Video Sequence
                 if (bottomVideoUri != null) {
-                    val bottomMediaItem = MediaItem.fromUri(bottomVideoUri)
+                    val bottomMediaItemBuilder = MediaItem.Builder().setUri(bottomVideoUri)
+                    if (topDurationMs > 0L) {
+                        bottomMediaItemBuilder.setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(0L)
+                                .setEndPositionMs(topDurationMs)
+                                .build()
+                        )
+                    }
+                    val bottomMediaItem = bottomMediaItemBuilder.build()
                     val bottomEffectsList = mutableListOf<Effect>()
 
                     val bottomState = config.bottomState
