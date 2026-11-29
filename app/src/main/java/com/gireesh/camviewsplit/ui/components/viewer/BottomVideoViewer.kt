@@ -48,6 +48,8 @@ fun BottomVideoViewer(
     onSplitRatioChange: (Float) -> Unit = {},
     viewerWidthFraction: Float = 1.0f,
     onViewerWidthFractionChange: (Float) -> Unit = {},
+    contentScaleMode: com.gireesh.camviewsplit.model.ContentScaleMode = com.gireesh.camviewsplit.model.ContentScaleMode.FIT,
+    onContentScaleModeChange: (com.gireesh.camviewsplit.model.ContentScaleMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -191,6 +193,8 @@ fun BottomVideoViewer(
             currentIndex = currentLocalIndex,
             isFullScreen = isFullScreen,
             isRecording = isRecording,
+            contentScaleMode = contentScaleMode,
+            onContentScaleModeChange = onContentScaleModeChange,
             onIndexChanged = onLocalIndexChange,
             onSelectVideosClick = {
                 localVideoPickerLauncher.launch(arrayOf("video/*"))
