@@ -19,11 +19,9 @@ object CompositionSourceResolver {
         recordingSession: RecordingSession?,
         isLocalViewerMode: Boolean = false
     ): CompositionURIPair {
-        val effectiveConfig = if (isLocalViewerMode) {
-            config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
-        } else {
-            config
-        }
+        // Local viewer mode now supplies its selected local video as bottomState.source.
+        // Do not discard that source: it is part of the exported split composition.
+        val effectiveConfig = config
 
         val isTopCamera = effectiveConfig.topState.source is VideoSource.LiveCameraFront || effectiveConfig.topState.source is VideoSource.LiveCameraRear
         val isBottomCamera = effectiveConfig.bottomState.source is VideoSource.LiveCameraFront || effectiveConfig.bottomState.source is VideoSource.LiveCameraRear
