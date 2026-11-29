@@ -93,6 +93,8 @@ fun LocalVideoPlayer(
     currentIndex: Int,
     isFullScreen: Boolean,
     isRecording: Boolean = false,
+    contentScaleMode: ContentScaleMode = ContentScaleMode.FIT,
+    onContentScaleModeChange: (ContentScaleMode) -> Unit = {},
     onIndexChanged: (Int) -> Unit,
     onSelectVideosClick: () -> Unit,
     onRemoveVideoClick: (Int) -> Unit,
@@ -124,6 +126,11 @@ fun LocalVideoPlayer(
     LaunchedEffect(isRecording) {
         if (isRecording) {
             previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
+            // Start the local clip at its beginning when the camera recording begins,
+            // so the exported lower half is aligned with the camera clip.
+            exoPlayer?.seekTo(0L)
+            exoPlayer?.play()
+            userPlaybackIntent = true
         }
     }
 
@@ -140,7 +147,6 @@ fun LocalVideoPlayer(
             }
         }
     }
-    var scaleMode by remember { mutableStateOf(ContentScaleMode.FIT) }
     var isAutoPlayNext by remember { mutableStateOf(true) }
 
     val currentAutoPlayNext by rememberUpdatedState(isAutoPlayNext)
@@ -318,7 +324,7 @@ fun LocalVideoPlayer(
                             PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
-                                resizeMode = if (scaleMode == ContentScaleMode.FILL) {
+                                resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -471,7 +477,7 @@ fun LocalVideoPlayer(
                                 // Fit / Fill Toggle
                                 IconButton(
                                     onClick = {
-                                        scaleMode = if (scaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL
+                                        onContentScaleModeChange(if (contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL)
                                     },
                                     modifier = Modifier.size(32.dp)
                                 ) {
