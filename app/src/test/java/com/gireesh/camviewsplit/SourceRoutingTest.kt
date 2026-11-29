@@ -177,7 +177,7 @@ class SourceRoutingTest {
         val resolved = CompositionSourceResolver.resolve(
             config = configWithStaleBottom,
             recordingSession = recordingSession,
-            isSocialViewerMode = true
+            isLocalViewerMode = true
         )
 
         assertTrue(resolved.isValid)
