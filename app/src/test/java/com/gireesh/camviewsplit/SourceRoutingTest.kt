@@ -3,7 +3,6 @@ package com.gireesh.camviewsplit
 import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
 import com.gireesh.camviewsplit.data.ImportDetails
 import com.gireesh.camviewsplit.data.canonicalImportExtension
-import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
 import com.gireesh.camviewsplit.model.LocalVideoItem
