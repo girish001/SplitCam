@@ -223,9 +223,6 @@ fun MainScreen() {
     // Gallery media selection state (for picking video into top or bottom section)
     var targetSectionForPicker by remember { mutableStateOf<String?>(null) } // "TOP" or "BOTTOM"
 
-    // Last Exported Composition URI for sharing
-    var lastExportedVideoUri by remember { mutableStateOf<Uri?>(null) }
-
     // System Video Picker Launcher (supports Gallery, Downloads, Files, and PC-transferred videos)
     val mediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -750,7 +747,6 @@ fun MainScreen() {
                                                                         displayName = cleanFileName
                                                                     )
                                                                     withContext(Dispatchers.Main) {
-                                                                        lastExportedVideoUri = savedUri
                                                                         selectedVideo = newItem
                                                                         snackbarHostState.showSnackbar("Clean dual video saved to Movies/SplitCam/$cleanFileName")
                                                                     }
@@ -776,7 +772,7 @@ fun MainScreen() {
                                                             primaryCameraUri = primaryCameraUri,
                                                             secondaryCameraUri = secondaryCameraUri
                                                         )
-                                                        val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER))
+                                                        val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER))
                                                         if (!resolved.isValid || resolved.topUri == null && resolved.bottomUri == null) {
                                                             scope.launch {
                                                                 snackbarHostState.showSnackbar(
@@ -813,7 +809,6 @@ fun MainScreen() {
                                                                                 "Video saved to Movies/SplitCam/$cleanFileName (Gallery indexing pending)"
                                                                             }
                                                                             withContext(Dispatchers.Main) {
-                                                                                lastExportedVideoUri = savedUri
                                                                                 selectedVideo = newItem
                                                                                 snackbarHostState.showSnackbar(message)
                                                                             }
@@ -924,7 +919,7 @@ fun MainScreen() {
                             CompositionSourceResolver.resolve(
                                 config = effectiveConfig,
                                 recordingSession = sessionCameraRecordings,
-                                isSocialViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
+                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
                             )
                         }
 
@@ -939,7 +934,7 @@ fun MainScreen() {
                             val resolvedPair = CompositionSourceResolver.resolve(
                                 config = effectiveConfig,
                                 recordingSession = sessionCameraRecordings,
-                                isSocialViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
+                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
                             )
 
                             if (!resolvedPair.isValid) {
@@ -970,7 +965,6 @@ fun MainScreen() {
                                                     displayName = cleanFileName
                                                 )
                                                 withContext(Dispatchers.Main) {
-                                                    lastExportedVideoUri = savedUri
                                                     selectedVideo = newItem
                                                     snackbarHostState.showSnackbar("Exported $customWidth × $customHeight video saved to Movies/SplitCam/")
                                                 }
