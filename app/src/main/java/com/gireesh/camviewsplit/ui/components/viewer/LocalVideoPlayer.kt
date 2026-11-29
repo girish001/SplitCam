@@ -128,19 +128,22 @@ fun LocalVideoPlayer(
             previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
             // Start the local clip at its beginning when the camera recording begins,
             // so the exported lower half is aligned with the camera clip.
-            exoPlayer?.seekTo(0L)
-            exoPlayer?.play()
             userPlaybackIntent = true
+            exoPlayer?.let { player ->
+                player.volume = 0f
+                player.seekTo(0L)
+                player.play()
+            }
         }
     }
 
-    // Any player created or replaced during recording is immediately muted and paused.
+    // Any player created or replaced during recording is immediately muted and kept playing.
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                // Continue video silently so the lower viewer remains usable while recording.
+                // Keep the lower video moving while ensuring its audio cannot feed back into the mic.
                 player.volume = 0f
-                if (currentUserPlaybackIntent) player.play() else player.pause()
+                player.play()
             } else {
                 player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
                 if (currentUserPlaybackIntent) player.play() else player.pause()
