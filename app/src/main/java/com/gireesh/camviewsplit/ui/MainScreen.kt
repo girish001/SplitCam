@@ -867,7 +867,7 @@ fun MainScreen() {
                                         } else {
                                             Icon(
                                                 imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
+                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Camera + Local Video",
                                                 tint = Color.White,
                                                 modifier = Modifier.size(30.dp)
                                             )
@@ -1007,7 +1007,7 @@ fun MainScreen() {
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Exporting Clean Dual Video...",
+                                text = "Exporting Full-screen Camera + Local Video...",
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
