@@ -76,20 +76,23 @@ private const val BLOCK_WEB_MEDIA_SCRIPT = """
   const key = '__splitCamMediaGuard';
   if (window[key]) return;
   const states = new WeakMap();
-  const pauseAndMute = function(media) {
+  const muteMedia = function(media) {
     if (!(media instanceof HTMLMediaElement)) return;
-    if (!states.has(media)) states.set(media, { muted: media.muted, wasPlaying: !media.paused });
+    if (!states.has(media)) states.set(media, { muted: media.muted, volume: media.volume });
+    // Keep the reel playing visually, but silence its audio while the camera records.
     media.muted = true;
-    media.pause();
+    media.volume = 0;
   };
-  const onPlay = function(event) { pauseAndMute(event.target); };
+  const onPlay = function(event) { muteMedia(event.target); };
+  const onVolumeChange = function(event) { muteMedia(event.target); };
   document.addEventListener('play', onPlay, true);
+  document.addEventListener('volumechange', onVolumeChange, true);
   const observer = new MutationObserver(function() {
-    document.querySelectorAll('video, audio').forEach(pauseAndMute);
+    document.querySelectorAll('video, audio').forEach(muteMedia);
   });
   if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
-  document.querySelectorAll('video, audio').forEach(pauseAndMute);
-  window[key] = { states: states, observer: observer, onPlay: onPlay };
+  document.querySelectorAll('video, audio').forEach(muteMedia);
+  window[key] = { states: states, observer: observer, onPlay: onPlay, onVolumeChange: onVolumeChange };
 })();
 """
 
@@ -100,11 +103,12 @@ private const val RESTORE_WEB_MEDIA_SCRIPT = """
   if (!guard) return;
   guard.observer.disconnect();
   document.removeEventListener('play', guard.onPlay, true);
+  document.removeEventListener('volumechange', guard.onVolumeChange, true);
   document.querySelectorAll('video, audio').forEach(function(media) {
     const state = guard.states.get(media);
     if (!state) return;
     media.muted = state.muted;
-    if (state.wasPlaying) media.play().catch(function() {});
+    media.volume = state.volume;
   });
   delete window[key];
 })();
@@ -150,7 +154,7 @@ fun SocialWebView(
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            mediaPlaybackRequiresUserGesture = currentIsRecording
+            mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             setSupportZoom(true)
             builtInZoomControls = true
@@ -208,7 +212,7 @@ fun SocialWebView(
     // Guard main and every retained login popup against media playback during recording.
     LaunchedEffect(isRecording, webViewInstance, popupWebViewState, popupParentWebViews) {
         (listOfNotNull(webViewInstance, popupWebViewState) + popupParentWebViews).distinct().forEach { view ->
-            view.settings.mediaPlaybackRequiresUserGesture = isRecording
+            view.settings.mediaPlaybackRequiresUserGesture = false
             view.evaluateJavascript(
                 if (isRecording) BLOCK_WEB_MEDIA_SCRIPT else RESTORE_WEB_MEDIA_SCRIPT,
                 null
@@ -386,7 +390,7 @@ fun SocialWebView(
                                 domStorageEnabled = true
                                 allowFileAccess = false
                                 allowContentAccess = false
-                                mediaPlaybackRequiresUserGesture = isRecording
+                                mediaPlaybackRequiresUserGesture = false
                                 useWideViewPort = true
                                 loadWithOverviewMode = false
                                 setSupportZoom(true)
