@@ -92,7 +92,6 @@ import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.ui.components.AudioControlPanel
 import androidx.compose.material.icons.filled.Settings
 import com.gireesh.camviewsplit.ui.components.ExportSettingsBottomSheet
-import com.gireesh.camviewsplit.ui.components.GallerySection
 import com.gireesh.camviewsplit.ui.components.InteractiveVideoViewport
 import com.gireesh.camviewsplit.ui.components.LayoutPresetBar
 import com.gireesh.camviewsplit.ui.components.PhotoViewer
