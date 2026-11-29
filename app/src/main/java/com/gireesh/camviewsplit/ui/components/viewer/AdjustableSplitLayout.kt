@@ -54,14 +54,16 @@ fun AdjustableSplitLayout(
                         .fillMaxWidth()
                         .height(18.dp)
                         .background(if (isRecording) RecRed.copy(alpha = 0.3f) else CyanPrimary.copy(alpha = 0.2f))
-                        .clickable { onSplitRatioChange(0.5f) }
-                        .pointerInput(totalHeightPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                if (totalHeightPx > 0f) {
-                                    val deltaRatio = dragAmount.y / totalHeightPx
-                                    val newRatio = (splitRatio + deltaRatio).coerceIn(0.20f, 0.80f)
-                                    onSplitRatioChange(newRatio)
+                        .clickable(enabled = !isRecording) { onSplitRatioChange(0.5f) }
+                        .pointerInput(totalHeightPx, isRecording) {
+                            if (!isRecording) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    if (totalHeightPx > 0f) {
+                                        val deltaRatio = dragAmount.y / totalHeightPx
+                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.20f, 0.80f)
+                                        onSplitRatioChange(newRatio)
+                                    }
                                 }
                             }
                         },
