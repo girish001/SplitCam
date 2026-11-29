@@ -161,20 +161,22 @@ fun InteractiveVideoViewport(
             .background(Color.Black)
             .onSizeChanged { viewportSize = it }
             .pointerInput(state, isRecording) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
-                    // Persist pan as a normalized fraction so export uses the same movement
-                    // regardless of the physical preview viewport size.
-                    val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
-                        pan.x / size.width.coerceAtLeast(1).toFloat(),
-                        pan.y / size.height.coerceAtLeast(1).toFloat()
-                    )
-                    onStateChange(
-                        state.copy(
-                            zoomScale = newZoom,
-                            panOffset = newPan
+                if (!isRecording) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
+                        // Persist pan as a normalized fraction so export uses the same movement
+                        // regardless of the physical preview viewport size.
+                        val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
+                            pan.x / size.width.coerceAtLeast(1).toFloat(),
+                            pan.y / size.height.coerceAtLeast(1).toFloat()
                         )
-                    )
+                        onStateChange(
+                            state.copy(
+                                zoomScale = newZoom,
+                                panOffset = newPan
+                            )
+                        )
+                    }
                 }
             }
     ) {
