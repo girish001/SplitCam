@@ -127,7 +127,8 @@ object CompositionTransformEngine {
         isSingleTopMode: Boolean = false,
         sourceDimensions: SourceVideoDimensions,
         outputWidthPx: Float = 1080f,
-        outputHeightPx: Float = 1920f
+        outputHeightPx: Float = 1920f,
+        sectionWidthFraction: Float = 1f
     ): Matrix {
         val matrix = Matrix()
 
@@ -150,16 +151,19 @@ object CompositionTransformEngine {
         val sectionRatio = if (isTopSection) topRatio else (1.0f - topRatio)
         val sectionHeightPx = outputHeightPx * sectionRatio
 
+        val widthFraction = if (isTopSection) 1f else sectionWidthFraction.coerceIn(0.20f, 1f)
+        val sectionWidthPx = outputWidthPx * widthFraction
         val transform = calculateTransform(
             sectionState = sectionState,
             sourceDimensions = sourceDimensions,
-            viewportWidthPx = outputWidthPx,
+            viewportWidthPx = sectionWidthPx,
             viewportHeightPx = sectionHeightPx,
-            interactiveViewportWidthPx = outputWidthPx,
+            interactiveViewportWidthPx = sectionWidthPx,
             interactiveViewportHeightPx = sectionHeightPx
         )
 
-        matrix.postScale(transform.scaleX, transform.scaleY * sectionRatio)
+        // Keep the bottom video centered and honor the user's width adjustment.
+        matrix.postScale(transform.scaleX * widthFraction, transform.scaleY * sectionRatio)
 
         val translateNDC_Y = if (isTopSection) {
             (1.0f - topRatio) + transform.normPanY
@@ -167,7 +171,7 @@ object CompositionTransformEngine {
             -topRatio + transform.normPanY
         }
 
-        matrix.postTranslate(transform.normPanX, translateNDC_Y)
+        matrix.postTranslate(transform.normPanX * widthFraction, translateNDC_Y)
         return matrix
     }
 }

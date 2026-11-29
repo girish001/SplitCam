@@ -92,7 +92,6 @@ import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.ui.components.AudioControlPanel
 import androidx.compose.material.icons.filled.Settings
 import com.gireesh.camviewsplit.ui.components.ExportSettingsBottomSheet
-import com.gireesh.camviewsplit.ui.components.GallerySection
 import com.gireesh.camviewsplit.ui.components.InteractiveVideoViewport
 import com.gireesh.camviewsplit.ui.components.LayoutPresetBar
 import com.gireesh.camviewsplit.ui.components.PhotoViewer
@@ -183,18 +182,21 @@ fun MainScreen() {
         }
     }
 
-    // Effective bottom source and config for LOCAL_VIDEO_VIEWER mode vs CAMERA_COMPOSITION mode
-    val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode) {
+    // In Local Video Viewer mode, route the selected local playlist item into the
+    // composition pipeline. CameraX records the live camera and Media3 composes that
+    // camera recording with this exact local video into a clean full-screen output.
+    val selectedLocalVideo = localVideoPlaylist.getOrNull(currentLocalVideoIndex)
+    val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode, selectedLocalVideo) {
         if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
-            VideoSource.None
+            selectedLocalVideo?.let { VideoSource.GalleryVideo(it.uri, it.displayName) } ?: VideoSource.None
         } else {
             config.bottomState.source
         }
     }
 
-    val effectiveConfig = remember(config, currentOperatingMode) {
+    val effectiveConfig = remember(config, currentOperatingMode, effectiveBottomSource) {
         if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
-            config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
+            config.copy(bottomState = config.bottomState.copy(source = effectiveBottomSource))
         } else {
             config
         }
@@ -562,9 +564,7 @@ fun MainScreen() {
                                                     Manifest.permission.CAMERA,
                                                     Manifest.permission.RECORD_AUDIO
                                                 )
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                                }
+
                                                 permissionLauncher.launch(perms.toTypedArray())
                                             },
                                             onStateChange = { newState -> config = config.copy(topState = newState) },
@@ -599,9 +599,7 @@ fun MainScreen() {
                                                         Manifest.permission.CAMERA,
                                                         Manifest.permission.RECORD_AUDIO
                                                     )
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                        perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                                    }
+
                                                     permissionLauncher.launch(perms.toTypedArray())
                                                 },
                                                 onStateChange = { newState -> config = config.copy(bottomState = newState) },
@@ -639,6 +637,8 @@ fun MainScreen() {
                                                 onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
                                                 viewerWidthFraction = bottomViewerWidthFraction,
                                                 onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
+                                                contentScaleMode = config.bottomState.contentScaleMode,
+                                                onContentScaleModeChange = { mode -> config = config.copy(bottomState = config.bottomState.copy(contentScaleMode = mode)) },
                                                 modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
                                             )
                                             }
@@ -703,9 +703,14 @@ fun MainScreen() {
                                         val isTopCamera = effectiveConfig.topState.source is VideoSource.LiveCameraFront || effectiveConfig.topState.source is VideoSource.LiveCameraRear
                                         val isBottomCamera = effectiveBottomSource is VideoSource.LiveCameraFront || effectiveBottomSource is VideoSource.LiveCameraRear
 
+                                        if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER && effectiveBottomSource !is VideoSource.GalleryVideo) {
+                                            scope.launch { snackbarHostState.showSnackbar("Select a local video for the bottom section before recording.") }
+                                            return@Surface
+                                        }
+
                                         if ((isTopCamera || isBottomCamera) && !hasCameraPermission) {
                                             val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+
                                             permissionLauncher.launch(perms.toTypedArray())
                                             return@Surface
                                         }
@@ -736,6 +741,8 @@ fun MainScreen() {
                                                         topVideoUri = topGalleryUri,
                                                         bottomVideoUri = bottomGalleryUri,
                                                         config = effectiveConfig,
+                                                        bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
+                                                        loopBottomVideo = currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER,
                                                         outputFile = cleanOutputFile,
                                                         onSuccess = { exportedFile ->
                                                             scope.launch(Dispatchers.IO) {
@@ -860,7 +867,7 @@ fun MainScreen() {
                                         } else {
                                             Icon(
                                                 imageVector = if (isCameraRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Dual Video",
+                                                contentDescription = if (isCameraRecording) "Stop Recording" else "Record Camera + Local Video",
                                                 tint = Color.White,
                                                 modifier = Modifier.size(30.dp)
                                             )
@@ -952,6 +959,8 @@ fun MainScreen() {
                                     topVideoUri = resolvedPair.topUri,
                                     bottomVideoUri = resolvedPair.bottomUri,
                                     config = effectiveConfig,
+                                    bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
+                                    loopBottomVideo = currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER,
                                     outputFile = cleanOutputFile,
                                     outputWidth = customWidth,
                                     outputHeight = customHeight,
@@ -998,7 +1007,7 @@ fun MainScreen() {
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Exporting Clean Dual Video...",
+                                text = "Exporting Full-screen Camera + Local Video...",
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold

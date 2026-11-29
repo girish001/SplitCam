@@ -75,7 +75,6 @@ import com.gireesh.camviewsplit.ui.theme.TextPrimary
 import com.gireesh.camviewsplit.ui.theme.TextSecondary
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.ResolutionValidator
-import com.gireesh.camviewsplit.util.SocialPlatform
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
 
 data class ExportPreset(
@@ -105,27 +104,13 @@ fun ExportSettingsBottomSheet(
             .build()
     }
 
-    var selectedPlatform by remember { mutableStateOf(SocialPlatform.INSTAGRAM) }
-
-    val instagramPresets = listOf(
-        ExportPreset("Reels (9:16)", 1080, 1920, "9:16 (Portrait)"),
+    val exportPresets = listOf(
+        ExportPreset("Portrait (9:16)", 1080, 1920, "9:16 (Portrait)"),
         ExportPreset("Square (1:1)", 1080, 1080, "1:1 (Square)"),
         ExportPreset("Landscape (16:9)", 1920, 1080, "16:9 (Landscape)")
     )
 
-    val facebookPresets = listOf(
-        ExportPreset("Reels (9:16)", 1080, 1920, "9:16 (Portrait)"),
-        ExportPreset("Square (1:1)", 1080, 1080, "1:1 (Square)"),
-        ExportPreset("Landscape (16:9)", 1920, 1080, "16:9 (Landscape)")
-    )
-
-    val youtubePresets = listOf(
-        ExportPreset("Shorts (9:16)", 1080, 1920, "9:16 (Portrait)"),
-        ExportPreset("Landscape (16:9)", 1920, 1080, "16:9 (Landscape)"),
-        ExportPreset("Square (1:1)", 1080, 1080, "1:1 (Square)")
-    )
-
-    var activePreset by remember { mutableStateOf(instagramPresets[0]) }
+    var activePreset by remember { mutableStateOf(exportPresets[0]) }
     var isCustomResolution by remember { mutableStateOf(false) }
 
     var customWidthStr by remember { mutableStateOf("1080") }
@@ -193,44 +178,11 @@ fun ExportSettingsBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Platform Filter Selection
-            Text(text = "Target Platform Presets:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            // General output aspect-ratio presets (not tied to any platform).
+            Text(text = "Output Format:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SocialPlatform.entries.forEach { platform ->
-                    val isSelected = selectedPlatform == platform
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) CyanPrimary.copy(alpha = 0.2f) else DarkSurfaceElevated)
-                            .border(1.dp, if (isSelected) CyanPrimary else DarkBorder, RoundedCornerShape(12.dp))
-                            .clickable { selectedPlatform = platform }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = platform.displayName,
-                            color = if (isSelected) CyanPrimary else Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Preset Resolution Chips
-            val availablePresets = when (selectedPlatform) {
-                SocialPlatform.YOUTUBE -> youtubePresets
-                SocialPlatform.FACEBOOK -> facebookPresets
-                else -> instagramPresets
-            }
+            val availablePresets = exportPresets
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

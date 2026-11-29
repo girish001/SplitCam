@@ -93,6 +93,8 @@ fun LocalVideoPlayer(
     currentIndex: Int,
     isFullScreen: Boolean,
     isRecording: Boolean = false,
+    contentScaleMode: ContentScaleMode = ContentScaleMode.FIT,
+    onContentScaleModeChange: (ContentScaleMode) -> Unit = {},
     onIndexChanged: (Int) -> Unit,
     onSelectVideosClick: () -> Unit,
     onRemoveVideoClick: (Int) -> Unit,
@@ -124,23 +126,30 @@ fun LocalVideoPlayer(
     LaunchedEffect(isRecording) {
         if (isRecording) {
             previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
+            // Start the local clip at its beginning when the camera recording begins,
+            // so the exported lower half is aligned with the camera clip.
+            userPlaybackIntent = true
+            exoPlayer?.let { player ->
+                player.volume = 0f
+                player.seekTo(0L)
+                player.play()
+            }
         }
     }
 
-    // Any player created or replaced during recording is immediately muted and paused.
+    // Any player created or replaced during recording is immediately muted and kept playing.
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                // Continue video silently so the lower viewer remains usable while recording.
+                // Keep the lower video moving while ensuring its audio cannot feed back into the mic.
                 player.volume = 0f
-                if (currentUserPlaybackIntent) player.play() else player.pause()
+                player.play()
             } else {
                 player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
                 if (currentUserPlaybackIntent) player.play() else player.pause()
             }
         }
     }
-    var scaleMode by remember { mutableStateOf(ContentScaleMode.FIT) }
     var isAutoPlayNext by remember { mutableStateOf(true) }
 
     val currentAutoPlayNext by rememberUpdatedState(isAutoPlayNext)
@@ -189,7 +198,12 @@ fun LocalVideoPlayer(
                         if (state == Player.STATE_READY) {
                             totalDurationMs = duration.coerceAtLeast(0L)
                         } else if (state == Player.STATE_ENDED) {
-                            if (currentAutoPlayNext && currentVideoList.isNotEmpty()) {
+                            if (currentIsRecording) {
+                                // Keep the selected local source visible for the full camera
+                                // recording; do not advance to a different playlist item.
+                                seekTo(0L)
+                                play()
+                            } else if (currentAutoPlayNext && currentVideoList.isNotEmpty()) {
                                 val nextIdx = (currentIdx + 1) % currentVideoList.size
                                 currentOnIndexChanged(nextIdx)
                             }
@@ -318,7 +332,7 @@ fun LocalVideoPlayer(
                             PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
-                                resizeMode = if (scaleMode == ContentScaleMode.FILL) {
+                                resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -327,7 +341,7 @@ fun LocalVideoPlayer(
                         },
                         update = { view ->
                             view.player = exoPlayer
-                            view.resizeMode = if (scaleMode == ContentScaleMode.FILL) {
+                            view.resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
                                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             } else {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -337,11 +351,14 @@ fun LocalVideoPlayer(
                     )
                 }
 
-                // Overlay Controls Header & Footer Bar
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
+                // Keep the preview clean and prevent playback/playlist changes while
+                // the camera clip is being recorded for synchronized composition.
+                if (!isRecording) {
+                    // Overlay Controls Header & Footer Bar
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                     // Header Overlay
                     Row(
                         modifier = Modifier
@@ -471,7 +488,7 @@ fun LocalVideoPlayer(
                                 // Fit / Fill Toggle
                                 IconButton(
                                     onClick = {
-                                        scaleMode = if (scaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL
+                                        onContentScaleModeChange(if (contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL)
                                     },
                                     modifier = Modifier.size(32.dp)
                                 ) {
@@ -515,7 +532,7 @@ fun LocalVideoPlayer(
                 }
 
                 // Playlist Drawer Overlay
-                androidx.compose.animation.AnimatedVisibility(visible = showPlaylistDrawer) {
+                androidx.compose.animation.AnimatedVisibility(visible = showPlaylistDrawer && !isRecording) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -575,6 +592,7 @@ fun LocalVideoPlayer(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
