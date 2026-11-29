@@ -31,15 +31,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
 
 @Composable
 fun BottomVideoViewer(
-    activeSource: BottomViewerSource,
-    onSourceChange: (BottomViewerSource) -> Unit,
     localVideoList: List<LocalVideoItem>,
     currentLocalIndex: Int,
     isFullScreen: Boolean,
@@ -141,13 +138,6 @@ fun BottomVideoViewer(
             .border(1.dp, DarkBorder, RoundedCornerShape(8.dp))
             .padding(4.dp)
     ) {
-        // Source Platform Selector Tabs
-        SocialPlatformSelector(
-            selectedSource = activeSource,
-            onSourceSelected = onSourceChange,
-            modifier = Modifier.fillMaxWidth()
-        )
-
         // Direct bottom-viewer size control. The value is the bottom section's
         // percentage; AdjustableSplitLayout stores the complementary top ratio.
         Row(
@@ -195,46 +185,31 @@ fun BottomVideoViewer(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Main Viewer Display (Social WebView vs Local Video Player)
-        when (activeSource) {
-            BottomViewerSource.INSTAGRAM,
-            BottomViewerSource.FACEBOOK,
-            BottomViewerSource.YOUTUBE -> {
-                SocialWebView(
-                    source = activeSource,
-                    isFullScreen = isFullScreen,
-                    isRecording = isRecording,
-                    onToggleFullScreenClick = onToggleFullScreenClick,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-            }
-            BottomViewerSource.LOCAL_STORAGE -> {
-                LocalVideoPlayer(
-                    videoList = localVideoList,
-                    currentIndex = currentLocalIndex,
-                    isFullScreen = isFullScreen,
-                    isRecording = isRecording,
-                    onIndexChanged = onLocalIndexChange,
-                    onSelectVideosClick = {
-                        localVideoPickerLauncher.launch(arrayOf("video/*"))
-                    },
-                    onRemoveVideoClick = { removeIdx ->
-                        val updated = localVideoList.toMutableList().apply { removeAt(removeIdx) }
-                        onLocalVideoListChange(updated)
-                        if (currentLocalIndex >= updated.size) {
-                            onLocalIndexChange((updated.size - 1).coerceAtLeast(0))
-                        }
-                    },
-                    onClearSelectionClick = {
-                        onLocalVideoListChange(emptyList())
-                        onLocalIndexChange(0)
-                        Toast.makeText(context, "Cleared local video playlist", Toast.LENGTH_SHORT).show()
-                    },
-                    onToggleFullScreenClick = onToggleFullScreenClick,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-            }
-        }
+        // Local storage video player
+        LocalVideoPlayer(
+            videoList = localVideoList,
+            currentIndex = currentLocalIndex,
+            isFullScreen = isFullScreen,
+            isRecording = isRecording,
+            onIndexChanged = onLocalIndexChange,
+            onSelectVideosClick = {
+                localVideoPickerLauncher.launch(arrayOf("video/*"))
+            },
+            onRemoveVideoClick = { removeIdx ->
+                val updated = localVideoList.toMutableList().apply { removeAt(removeIdx) }
+                onLocalVideoListChange(updated)
+                if (currentLocalIndex >= updated.size) {
+                    onLocalIndexChange((updated.size - 1).coerceAtLeast(0))
+                }
+            },
+            onClearSelectionClick = {
+                onLocalVideoListChange(emptyList())
+                onLocalIndexChange(0)
+                Toast.makeText(context, "Cleared local video playlist", Toast.LENGTH_SHORT).show()
+            },
+            onToggleFullScreenClick = onToggleFullScreenClick,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
     }
 }
 
