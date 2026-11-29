@@ -131,8 +131,9 @@ fun LocalVideoPlayer(
     LaunchedEffect(isRecording, exoPlayer) {
         exoPlayer?.let { player ->
             if (isRecording) {
+                // Continue video silently so the lower viewer remains usable while recording.
                 player.volume = 0f
-                player.pause()
+                if (currentUserPlaybackIntent) player.play() else player.pause()
             } else {
                 player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
                 if (currentUserPlaybackIntent) player.play() else player.pause()
@@ -181,7 +182,7 @@ fun LocalVideoPlayer(
                 setMediaItem(MediaItem.fromUri(currentVideo.uri))
                 volume = if (isMuted || isRecording) 0f else volumeLevel
                 prepare()
-                playWhenReady = currentUserPlaybackIntent && !isRecording
+                playWhenReady = currentUserPlaybackIntent
 
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
@@ -433,17 +434,14 @@ fun LocalVideoPlayer(
 
                                 // Play / Pause
                                 IconButton(
-                                    enabled = !isRecording,
                                     onClick = {
-                                        if (!isRecording) {
-                                            exoPlayer?.let { p ->
-                                                if (p.isPlaying) {
-                                                    userPlaybackIntent = false
-                                                    p.pause()
-                                                } else {
-                                                    userPlaybackIntent = true
-                                                    p.play()
-                                                }
+                                        exoPlayer?.let { p ->
+                                            if (p.isPlaying) {
+                                                userPlaybackIntent = false
+                                                p.pause()
+                                            } else {
+                                                userPlaybackIntent = true
+                                                p.play()
                                             }
                                         }
                                     },
