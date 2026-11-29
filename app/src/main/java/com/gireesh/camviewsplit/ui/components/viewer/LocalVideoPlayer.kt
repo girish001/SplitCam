@@ -74,6 +74,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.ui.theme.CyanPrimary
@@ -192,12 +193,7 @@ fun LocalVideoPlayer(
             playbackErrorMsg = null
             playbackErrorDetails = null
 
-            val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext).apply {
-                setEnableDecoderFallback(true)
-                setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            }
-
-            val player = ExoPlayer.Builder(context.applicationContext, renderersFactory).build().apply {
+            val player = createSplitCamPlayer(context).apply {
                 setMediaItem(MediaItem.fromUri(currentVideo.uri))
                 volume = if (isMuted || isRecording) 0f else volumeLevel
                 prepare()
