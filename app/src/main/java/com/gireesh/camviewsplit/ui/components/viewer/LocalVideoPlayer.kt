@@ -348,11 +348,14 @@ fun LocalVideoPlayer(
                     )
                 }
 
-                // Overlay Controls Header & Footer Bar
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
+                // Keep the preview clean and prevent playback/playlist changes while
+                // the camera clip is being recorded for synchronized composition.
+                if (!isRecording) {
+                    // Overlay Controls Header & Footer Bar
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                     // Header Overlay
                     Row(
                         modifier = Modifier
@@ -526,7 +529,7 @@ fun LocalVideoPlayer(
                 }
 
                 // Playlist Drawer Overlay
-                androidx.compose.animation.AnimatedVisibility(visible = showPlaylistDrawer) {
+                androidx.compose.animation.AnimatedVisibility(visible = showPlaylistDrawer && !isRecording) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -586,6 +589,7 @@ fun LocalVideoPlayer(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
