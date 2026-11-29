@@ -642,6 +642,8 @@ fun MainScreen() {
                                                 onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
                                                 viewerWidthFraction = bottomViewerWidthFraction,
                                                 onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
+                                                contentScaleMode = config.bottomState.contentScaleMode,
+                                                onContentScaleModeChange = { mode -> config = config.copy(bottomState = config.bottomState.copy(contentScaleMode = mode)) },
                                                 modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
                                             )
                                             }
@@ -706,6 +708,11 @@ fun MainScreen() {
                                         val isTopCamera = effectiveConfig.topState.source is VideoSource.LiveCameraFront || effectiveConfig.topState.source is VideoSource.LiveCameraRear
                                         val isBottomCamera = effectiveBottomSource is VideoSource.LiveCameraFront || effectiveBottomSource is VideoSource.LiveCameraRear
 
+                                        if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER && effectiveBottomSource !is VideoSource.GalleryVideo) {
+                                            scope.launch { snackbarHostState.showSnackbar("Select a local video for the bottom section before recording.") }
+                                            return@Surface
+                                        }
+
                                         if ((isTopCamera || isBottomCamera) && !hasCameraPermission) {
                                             val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -739,6 +746,7 @@ fun MainScreen() {
                                                         topVideoUri = topGalleryUri,
                                                         bottomVideoUri = bottomGalleryUri,
                                                         config = effectiveConfig,
+                                                        bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
                                                         outputFile = cleanOutputFile,
                                                         onSuccess = { exportedFile ->
                                                             scope.launch(Dispatchers.IO) {
@@ -955,6 +963,7 @@ fun MainScreen() {
                                     topVideoUri = resolvedPair.topUri,
                                     bottomVideoUri = resolvedPair.bottomUri,
                                     config = effectiveConfig,
+                                    bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
                                     outputFile = cleanOutputFile,
                                     outputWidth = customWidth,
                                     outputHeight = customHeight,
