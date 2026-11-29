@@ -565,9 +565,7 @@ fun MainScreen() {
                                                     Manifest.permission.CAMERA,
                                                     Manifest.permission.RECORD_AUDIO
                                                 )
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                                }
+
                                                 permissionLauncher.launch(perms.toTypedArray())
                                             },
                                             onStateChange = { newState -> config = config.copy(topState = newState) },
@@ -602,9 +600,7 @@ fun MainScreen() {
                                                         Manifest.permission.CAMERA,
                                                         Manifest.permission.RECORD_AUDIO
                                                     )
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                        perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                                    }
+
                                                     permissionLauncher.launch(perms.toTypedArray())
                                                 },
                                                 onStateChange = { newState -> config = config.copy(bottomState = newState) },
@@ -715,7 +711,7 @@ fun MainScreen() {
 
                                         if ((isTopCamera || isBottomCamera) && !hasCameraPermission) {
                                             val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+
                                             permissionLauncher.launch(perms.toTypedArray())
                                             return@Surface
                                         }
@@ -747,6 +743,7 @@ fun MainScreen() {
                                                         bottomVideoUri = bottomGalleryUri,
                                                         config = effectiveConfig,
                                                         bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
+                                                        loopBottomVideo = currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER,
                                                         outputFile = cleanOutputFile,
                                                         onSuccess = { exportedFile ->
                                                             scope.launch(Dispatchers.IO) {
@@ -964,6 +961,7 @@ fun MainScreen() {
                                     bottomVideoUri = resolvedPair.bottomUri,
                                     config = effectiveConfig,
                                     bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
+                                    loopBottomVideo = currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER,
                                     outputFile = cleanOutputFile,
                                     outputWidth = customWidth,
                                     outputHeight = customHeight,
