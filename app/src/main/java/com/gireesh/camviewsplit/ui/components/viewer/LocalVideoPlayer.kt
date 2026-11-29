@@ -95,6 +95,8 @@ fun LocalVideoPlayer(
     isRecording: Boolean = false,
     contentScaleMode: ContentScaleMode = ContentScaleMode.FIT,
     onContentScaleModeChange: (ContentScaleMode) -> Unit = {},
+    isMuted: Boolean = false,
+    onMuteChange: (Boolean) -> Unit = {},
     onIndexChanged: (Int) -> Unit,
     onSelectVideosClick: () -> Unit,
     onRemoveVideoClick: (Int) -> Unit,
@@ -117,7 +119,6 @@ fun LocalVideoPlayer(
     val currentUserPlaybackIntent by rememberUpdatedState(userPlaybackIntent)
     val currentIsRecording by rememberUpdatedState(isRecording)
 
-    var isMuted by remember { mutableStateOf(false) }
     var volumeLevel by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
     var previousVolumeBeforeRecording by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
 
@@ -500,8 +501,8 @@ fun LocalVideoPlayer(
                                     enabled = !isRecording,
                                     onClick = {
                                         if (!isRecording) {
-                                            isMuted = !isMuted
-                                            exoPlayer?.volume = if (isMuted) 0f else 1f
+                                            onMuteChange(!isMuted)
+                                            exoPlayer?.volume = if (!isMuted) 0f else volumeLevel
                                         }
                                     },
                                     modifier = Modifier.size(32.dp)
