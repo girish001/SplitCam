@@ -639,6 +639,8 @@ fun MainScreen() {
                                                 onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
                                                 contentScaleMode = config.bottomState.contentScaleMode,
                                                 onContentScaleModeChange = { mode -> config = config.copy(bottomState = config.bottomState.copy(contentScaleMode = mode)) },
+                                                isMuted = config.bottomState.isMuted,
+                                                onMuteChange = { muted -> config = config.copy(bottomState = config.bottomState.copy(isMuted = muted)) },
                                                 modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
                                             )
                                             }
