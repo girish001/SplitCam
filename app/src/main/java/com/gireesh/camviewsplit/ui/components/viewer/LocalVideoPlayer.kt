@@ -195,7 +195,12 @@ fun LocalVideoPlayer(
                         if (state == Player.STATE_READY) {
                             totalDurationMs = duration.coerceAtLeast(0L)
                         } else if (state == Player.STATE_ENDED) {
-                            if (currentAutoPlayNext && currentVideoList.isNotEmpty()) {
+                            if (currentIsRecording) {
+                                // Keep the selected local source visible for the full camera
+                                // recording; do not advance to a different playlist item.
+                                seekTo(0L)
+                                play()
+                            } else if (currentAutoPlayNext && currentVideoList.isNotEmpty()) {
                                 val nextIdx = (currentIdx + 1) % currentVideoList.size
                                 currentOnIndexChanged(nextIdx)
                             }
