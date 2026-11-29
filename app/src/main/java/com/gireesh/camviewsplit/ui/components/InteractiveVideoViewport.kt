@@ -107,7 +107,11 @@ fun InteractiveVideoViewport(
     // Manage ExoPlayer lifecycle when source is GalleryVideo
     DisposableEffect(state.source) {
         if (state.source is VideoSource.GalleryVideo) {
-            val player = ExoPlayer.Builder(context).build().apply {
+            val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext).apply {
+                setEnableDecoderFallback(true)
+                setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            }
+            val player = ExoPlayer.Builder(context.applicationContext, renderersFactory).build().apply {
                 setMediaItem(MediaItem.fromUri(state.source.uri))
                 repeatMode = Player.REPEAT_MODE_ALL
                 volume = if (state.isMuted) 0f else 1f

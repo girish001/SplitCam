@@ -98,7 +98,11 @@ fun VideoPlayerView(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(item.uri) {
-        ExoPlayer.Builder(context).build().apply {
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext).apply {
+            setEnableDecoderFallback(true)
+            setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
+        ExoPlayer.Builder(context.applicationContext, renderersFactory).build().apply {
             setMediaItem(ExoMediaItem.fromUri(item.uri))
             prepare()
             playWhenReady = true

@@ -159,6 +159,8 @@ fun LocalVideoPlayer(
     var totalDurationMs by remember { mutableLongStateOf(0L) }
 
     var playbackErrorMsg by remember { mutableStateOf<String?>(null) }
+    var playbackErrorDetails by remember { mutableStateOf<String?>(null) }
+    var retryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var showPlaylistDrawer by remember { mutableStateOf(false) }
 
     // App Lifecycle Management (Pause on Background, Resume on Foreground only if user intent is active)
@@ -185,10 +187,17 @@ fun LocalVideoPlayer(
     }
 
     // ExoPlayer Lifecycle and Event Management
-    DisposableEffect(currentVideo) {
+    DisposableEffect(currentVideo, retryCount) {
         if (currentVideo != null) {
             playbackErrorMsg = null
-            val player = ExoPlayer.Builder(context).build().apply {
+            playbackErrorDetails = null
+
+            val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext).apply {
+                setEnableDecoderFallback(true)
+                setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            }
+
+            val player = ExoPlayer.Builder(context.applicationContext, renderersFactory).build().apply {
                 setMediaItem(MediaItem.fromUri(currentVideo.uri))
                 volume = if (isMuted || isRecording) 0f else volumeLevel
                 prepare()
@@ -198,6 +207,8 @@ fun LocalVideoPlayer(
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             totalDurationMs = duration.coerceAtLeast(0L)
+                            playbackErrorMsg = null
+                            playbackErrorDetails = null
                         } else if (state == Player.STATE_ENDED) {
                             if (currentIsRecording) {
                                 // Keep the selected local source visible for the full camera
@@ -216,7 +227,18 @@ fun LocalVideoPlayer(
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        playbackErrorMsg = "Unplayable video format: ${error.localizedMessage}"
+                        val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "MediaCodecVideoRenderer error"
+                        val codeName = error.errorCodeName
+                        val code = error.errorCode
+
+                        android.util.Log.e(
+                            "LocalVideoPlayer",
+                            "ExoPlayer error [Code: $code ($codeName)]: $causeMsg",
+                            error
+                        )
+
+                        playbackErrorMsg = "Unplayable video format: $causeMsg"
+                        playbackErrorDetails = "Code: $code ($codeName)\nCause: $causeMsg"
                     }
                 })
             }
@@ -317,15 +339,82 @@ fun LocalVideoPlayer(
             ) {
                 if (playbackErrorMsg != null) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(DarkSurface)
+                            .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color.Red, modifier = Modifier.size(36.dp))
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = Color.Red,
+                            modifier = Modifier.size(40.dp)
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("Playback Error", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Playback Error",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(playbackErrorMsg!!, color = TextSecondary, fontSize = 12.sp)
+                        Text(
+                            text = playbackErrorMsg!!,
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        if (playbackErrorDetails != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = playbackErrorDetails!!,
+                                color = Color.Gray,
+                                fontSize = 10.sp,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    playbackErrorMsg = null
+                                    playbackErrorDetails = null
+                                    retryCount++
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CyanPrimary,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Retry Playback", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+
+                            Button(
+                                onClick = {
+                                    try {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                            setDataAndType(currentVideo.uri, "video/*")
+                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(android.content.Intent.createChooser(intent, "Play Video With"))
+                                    } catch (_: Exception) {}
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TealAccent,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("External Player", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
                     }
                 } else {
                     AndroidView(
