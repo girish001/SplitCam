@@ -70,6 +70,7 @@ class DualVideoComposer(
         bottomVideoUri: Uri?,
         config: DualVideoCompositionConfig,
         outputFile: File,
+        bottomWidthFraction: Float = 1f,
         outputWidth: Int = 1080,
         outputHeight: Int = 1920,
         onSuccess: (File) -> Unit,
@@ -226,7 +227,8 @@ class DualVideoComposer(
                             isTopSection = false,
                             sourceDimensions = bottomDimensions,
                             outputWidthPx = outputWidth.toFloat(),
-                            outputHeightPx = outputHeight.toFloat()
+                            outputHeightPx = outputHeight.toFloat(),
+                            sectionWidthFraction = bottomWidthFraction
                         )
                     }
                     bottomEffectsList.add(bottomMatrixTransform)
