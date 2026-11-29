@@ -3,6 +3,12 @@ package com.gireesh.camviewsplit.ui.components.viewer
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
@@ -21,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -47,36 +55,81 @@ fun BottomVideoViewer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     // Local Video Multi-Picker Launcher using OpenMultipleDocuments for persistent URI access
     val localVideoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
         onResult = { uris ->
             if (uris.isNotEmpty()) {
-                val newItems = uris.mapNotNull { uri ->
-                    try {
-                        context.contentResolver.takePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
-                    } catch (_: Exception) {}
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        val accepted = mutableListOf<LocalVideoItem>()
+                        var failed = 0
+                        uris.forEach { uri ->
+                            val fileName = resolveFileName(context, uri)
+                            val hasPersistedGrant = try {
+                                context.contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                )
+                                context.contentResolver.persistedUriPermissions.any {
+                                    it.uri == uri && it.isReadPermission
+                                }
+                            } catch (_: Exception) {
+                                false
+                            }
 
-                    val fileName = resolveFileName(context, uri)
-                    LocalVideoItem(uri = uri, displayName = fileName)
-                }
-
-                // Filter out duplicates already in playlist
-                val uniqueItems = newItems.filter { newItem -> localVideoList.none { existing -> existing.uri == newItem.uri } }
-
-                if (uniqueItems.isNotEmpty()) {
-                    val updatedList = localVideoList + uniqueItems
-                    onLocalVideoListChange(updatedList)
-                    if (localVideoList.isEmpty()) {
-                        onLocalIndexChange(0)
+                            if (hasPersistedGrant) {
+                                accepted.add(LocalVideoItem(uri = uri, displayName = fileName))
+                            } else {
+                                // Some document providers do not offer persistable grants.
+                                // Copy only those selections into app-private storage so the
+                                // playlist remains playable after the picker activity closes.
+                                val cacheDir = File(context.filesDir, "local_video_cache").apply { mkdirs() }
+                                val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                val cachedFile = File(cacheDir, "local_${UUID.randomUUID()}_${safeName}")
+                                val copied = try {
+                                    context.contentResolver.openInputStream(uri)?.use { input ->
+                                        FileOutputStream(cachedFile).use { output -> input.copyTo(output) }
+                                    } ?: 0L
+                                } catch (_: Exception) {
+                                    0L
+                                }
+                                if (copied > 0L && cachedFile.exists()) {
+                                    accepted.add(LocalVideoItem(uri = Uri.fromFile(cachedFile), displayName = fileName))
+                                } else {
+                                    cachedFile.delete()
+                                    failed++
+                                }
+                            }
+                        }
+                        Pair(accepted, failed)
                     }
-                    Toast.makeText(context, "Added ${uniqueItems.size} video(s) to playlist", Toast.LENGTH_SHORT).show()
-                } else if (newItems.isNotEmpty()) {
-                    Toast.makeText(context, "Selected video(s) already in playlist", Toast.LENGTH_SHORT).show()
+
+                    val newItems = result.first
+                    val failedCount = result.second
+                    val uniqueItems = newItems.filter { newItem ->
+                        localVideoList.none { existing -> existing.uri == newItem.uri }
+                    }
+
+                    if (uniqueItems.isNotEmpty()) {
+                        onLocalVideoListChange(localVideoList + uniqueItems)
+                        if (localVideoList.isEmpty()) onLocalIndexChange(0)
+                    }
+
+                    val message = when {
+                        uniqueItems.isNotEmpty() && failedCount > 0 ->
+                            "Added ${uniqueItems.size} video(s); $failedCount could not be accessed."
+                        uniqueItems.isNotEmpty() ->
+                            "Added ${uniqueItems.size} video(s) to playlist."
+                        failedCount > 0 ->
+                            "Could not access $failedCount selected video(s). Try selecting them from the Files app."
+                        newItems.isNotEmpty() ->
+                            "Selected video(s) are already in the playlist."
+                        else -> "No playable videos were selected."
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -153,7 +206,7 @@ fun BottomVideoViewer(
                     isFullScreen = isFullScreen,
                     isRecording = isRecording,
                     onToggleFullScreenClick = onToggleFullScreenClick,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
             BottomViewerSource.LOCAL_STORAGE -> {
@@ -179,7 +232,7 @@ fun BottomVideoViewer(
                         Toast.makeText(context, "Cleared local video playlist", Toast.LENGTH_SHORT).show()
                     },
                     onToggleFullScreenClick = onToggleFullScreenClick,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
         }
