@@ -72,6 +72,7 @@ class DualVideoComposer(
         config: DualVideoCompositionConfig,
         outputFile: File,
         bottomWidthFraction: Float = 1f,
+        loopBottomVideo: Boolean = false,
         outputWidth: Int = 1080,
         outputHeight: Int = 1920,
         onSuccess: (File) -> Unit,
@@ -271,7 +272,7 @@ class DualVideoComposer(
                         .setEffects(Effects(emptyList(), bottomEffectsList))
                         .build()
 
-                    sequences.add(EditedMediaItemSequence.Builder(bottomEditedItem).build())
+                    sequences.add(EditedMediaItemSequence.Builder(bottomEditedItem).setIsLooping(loopBottomVideo).build())
                 }
 
                 val compositionEffects = listOf<Effect>(
