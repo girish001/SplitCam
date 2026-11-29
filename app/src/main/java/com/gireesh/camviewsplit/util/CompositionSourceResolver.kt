@@ -17,9 +17,9 @@ object CompositionSourceResolver {
     fun resolve(
         config: DualVideoCompositionConfig,
         recordingSession: RecordingSession?,
-        isSocialViewerMode: Boolean = false
+        isLocalViewerMode: Boolean = false
     ): CompositionURIPair {
-        val effectiveConfig = if (isSocialViewerMode) {
+        val effectiveConfig = if (isLocalViewerMode) {
             config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
         } else {
             config

@@ -3,7 +3,6 @@ package com.gireesh.camviewsplit
 import com.gireesh.camviewsplit.camera.CameraRecordingCoordinator
 import com.gireesh.camviewsplit.data.ImportDetails
 import com.gireesh.camviewsplit.data.canonicalImportExtension
-import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
 import com.gireesh.camviewsplit.model.LocalVideoItem
@@ -13,7 +12,6 @@ import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.util.CompositionSourceResolver
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.ResolutionValidator
-import com.gireesh.camviewsplit.util.SocialPlatform
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,7 +177,7 @@ class SourceRoutingTest {
         val resolved = CompositionSourceResolver.resolve(
             config = configWithStaleBottom,
             recordingSession = recordingSession,
-            isSocialViewerMode = true
+            isLocalViewerMode = true
         )
 
         assertTrue(resolved.isValid)
@@ -418,40 +416,9 @@ class SourceRoutingTest {
     }
 
     @Test
-    fun testSocialPlatformSwitchingUrlUpdate() {
-        var lastSource: BottomViewerSource? = null
-        var loadedUrl: String? = null
-
-        fun onUpdate(newSource: BottomViewerSource, url: String) {
-            if (lastSource != newSource) {
-                lastSource = newSource
-                loadedUrl = url
-            }
-        }
-
-        onUpdate(BottomViewerSource.INSTAGRAM, "https://www.instagram.com/reels/")
-        assertEquals("https://www.instagram.com/reels/", loadedUrl)
-
-        // Web redirect to login page should NOT trigger re-load of initial URL
-        onUpdate(BottomViewerSource.INSTAGRAM, "https://www.instagram.com/accounts/login/")
-        assertEquals("https://www.instagram.com/reels/", loadedUrl)
-
-        // Switching platform tab loads new URL
-        onUpdate(BottomViewerSource.YOUTUBE, "https://m.youtube.com/shorts/")
-        assertEquals("https://m.youtube.com/shorts/", loadedUrl)
-    }
-
-    @Test
     fun testContentUriValidationAndFileProviderFallback() {
         val packageProviderAuthority = "com.gireesh.camviewsplit.fileprovider"
         assertTrue(packageProviderAuthority.endsWith(".fileprovider"))
-    }
-
-    @Test
-    fun testWebViewPopupTransportValidation() {
-        val resultMsg: android.os.Message? = null
-        val isValidTransport = resultMsg?.obj is android.webkit.WebView.WebViewTransport
-        assertFalse(isValidTransport)
     }
 
     @Test
@@ -897,11 +864,4 @@ class SourceRoutingTest {
         assertTrue(tooLarge.errorMessage!!.contains("cannot exceed 4096px"))
     }
 
-    @Test
-    fun testSocialPlatformMetadata() {
-        assertEquals("Instagram", SocialPlatform.INSTAGRAM.displayName)
-        assertEquals("com.instagram.android", SocialPlatform.INSTAGRAM.packageName)
-        assertEquals("Facebook", SocialPlatform.FACEBOOK.displayName)
-        assertEquals("YouTube", SocialPlatform.YOUTUBE.displayName)
-    }
 }

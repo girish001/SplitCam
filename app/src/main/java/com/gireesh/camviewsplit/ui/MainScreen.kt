@@ -96,13 +96,11 @@ import com.gireesh.camviewsplit.ui.components.GallerySection
 import com.gireesh.camviewsplit.ui.components.InteractiveVideoViewport
 import com.gireesh.camviewsplit.ui.components.LayoutPresetBar
 import com.gireesh.camviewsplit.ui.components.PhotoViewer
-import com.gireesh.camviewsplit.model.BottomViewerSource
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.model.OperatingMode
 import com.gireesh.camviewsplit.model.RecordingSession
 import com.gireesh.camviewsplit.ui.components.viewer.AdjustableSplitLayout
 import com.gireesh.camviewsplit.ui.components.viewer.BottomVideoViewer
-import com.gireesh.camviewsplit.ui.components.SocialMediaPanel
 import com.gireesh.camviewsplit.ui.components.VideoPlayerView
 import com.gireesh.camviewsplit.util.CompositionSourceResolver
 import com.gireesh.camviewsplit.ui.theme.CyanPrimary
@@ -149,11 +147,10 @@ fun MainScreen() {
         prefs.edit().putFloat("split_ratio", config.splitRatio).apply()
     }
 
-    // Operating Mode Selection (Dual Camera Composition vs Camera + Social/Local Viewer)
-    var currentOperatingMode by remember { mutableStateOf(OperatingMode.SOCIAL_VIEWER) }
+    // Operating Mode Selection (Dual Camera Composition vs Local Video Viewer)
+    var currentOperatingMode by remember { mutableStateOf(OperatingMode.LOCAL_VIDEO_VIEWER) }
 
-    // Bottom Section Viewer States (Instagram | Facebook | YouTube | Local Storage)
-    var activeBottomSource by remember { mutableStateOf(BottomViewerSource.LOCAL_STORAGE) }
+    // Bottom Section Viewer States (Local Storage only)
     var localVideoPlaylist by remember { mutableStateOf<List<LocalVideoItem>>(emptyList()) }
     var currentLocalVideoIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isFullScreenBottomViewer by remember { mutableStateOf(false) }
@@ -186,9 +183,9 @@ fun MainScreen() {
         }
     }
 
-    // Effective bottom source and config for SOCIAL_VIEWER mode vs CAMERA_COMPOSITION mode
+    // Effective bottom source and config for LOCAL_VIDEO_VIEWER mode vs CAMERA_COMPOSITION mode
     val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode) {
-        if (currentOperatingMode == OperatingMode.SOCIAL_VIEWER) {
+        if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
             VideoSource.None
         } else {
             config.bottomState.source
@@ -196,7 +193,7 @@ fun MainScreen() {
     }
 
     val effectiveConfig = remember(config, currentOperatingMode) {
-        if (currentOperatingMode == OperatingMode.SOCIAL_VIEWER) {
+        if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
             config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
         } else {
             config
@@ -225,9 +222,6 @@ fun MainScreen() {
 
     // Gallery media selection state (for picking video into top or bottom section)
     var targetSectionForPicker by remember { mutableStateOf<String?>(null) } // "TOP" or "BOTTOM"
-
-    // Last Exported Composition URI for Social Sharing
-    var lastExportedVideoUri by remember { mutableStateOf<Uri?>(null) }
 
     // System Video Picker Launcher (supports Gallery, Downloads, Files, and PC-transferred videos)
     val mediaPickerLauncher = rememberLauncherForActivityResult(
@@ -634,8 +628,6 @@ fun MainScreen() {
                                                 contentAlignment = Alignment.Center
                                             ) {
                                             BottomVideoViewer(
-                                                activeSource = activeBottomSource,
-                                                onSourceChange = { newSource -> activeBottomSource = newSource },
                                                 localVideoList = localVideoPlaylist,
                                                 currentLocalIndex = currentLocalVideoIndex,
                                                 isFullScreen = isFullScreenBottomViewer,
@@ -755,7 +747,6 @@ fun MainScreen() {
                                                                         displayName = cleanFileName
                                                                     )
                                                                     withContext(Dispatchers.Main) {
-                                                                        lastExportedVideoUri = savedUri
                                                                         selectedVideo = newItem
                                                                         snackbarHostState.showSnackbar("Clean dual video saved to Movies/SplitCam/$cleanFileName")
                                                                     }
@@ -781,7 +772,7 @@ fun MainScreen() {
                                                             primaryCameraUri = primaryCameraUri,
                                                             secondaryCameraUri = secondaryCameraUri
                                                         )
-                                                        val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER))
+                                                        val resolved = CompositionSourceResolver.resolve(effectiveConfig, sessionCameraRecordings, isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER))
                                                         if (!resolved.isValid || resolved.topUri == null && resolved.bottomUri == null) {
                                                             scope.launch {
                                                                 snackbarHostState.showSnackbar(
@@ -818,7 +809,6 @@ fun MainScreen() {
                                                                                 "Video saved to Movies/SplitCam/$cleanFileName (Gallery indexing pending)"
                                                                             }
                                                                             withContext(Dispatchers.Main) {
-                                                                                lastExportedVideoUri = savedUri
                                                                                 selectedVideo = newItem
                                                                                 snackbarHostState.showSnackbar(message)
                                                                             }
@@ -929,7 +919,7 @@ fun MainScreen() {
                             CompositionSourceResolver.resolve(
                                 config = effectiveConfig,
                                 recordingSession = sessionCameraRecordings,
-                                isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER)
+                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
                             )
                         }
 
@@ -944,7 +934,7 @@ fun MainScreen() {
                             val resolvedPair = CompositionSourceResolver.resolve(
                                 config = effectiveConfig,
                                 recordingSession = sessionCameraRecordings,
-                                isSocialViewerMode = (currentOperatingMode == OperatingMode.SOCIAL_VIEWER)
+                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
                             )
 
                             if (!resolvedPair.isValid) {
@@ -975,7 +965,6 @@ fun MainScreen() {
                                                     displayName = cleanFileName
                                                 )
                                                 withContext(Dispatchers.Main) {
-                                                    lastExportedVideoUri = savedUri
                                                     selectedVideo = newItem
                                                     snackbarHostState.showSnackbar("Exported $customWidth × $customHeight video saved to Movies/SplitCam/")
                                                 }
