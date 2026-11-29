@@ -12,11 +12,14 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,8 +75,6 @@ private const val BLOCK_WEB_MEDIA_SCRIPT = """
 (function() {
   const key = '__splitCamMediaGuard';
   if (window[key]) return;
-  const proto = HTMLMediaElement.prototype;
-  const originalPlay = proto.play;
   const states = new WeakMap();
   const pauseAndMute = function(media) {
     if (!(media instanceof HTMLMediaElement)) return;
@@ -82,14 +83,13 @@ private const val BLOCK_WEB_MEDIA_SCRIPT = """
     media.pause();
   };
   const onPlay = function(event) { pauseAndMute(event.target); };
-  proto.play = function() { pauseAndMute(this); return Promise.resolve(); };
   document.addEventListener('play', onPlay, true);
   const observer = new MutationObserver(function() {
     document.querySelectorAll('video, audio').forEach(pauseAndMute);
   });
   if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
   document.querySelectorAll('video, audio').forEach(pauseAndMute);
-  window[key] = { originalPlay: originalPlay, states: states, observer: observer, onPlay: onPlay };
+  window[key] = { states: states, observer: observer, onPlay: onPlay };
 })();
 """
 
@@ -100,12 +100,11 @@ private const val RESTORE_WEB_MEDIA_SCRIPT = """
   if (!guard) return;
   guard.observer.disconnect();
   document.removeEventListener('play', guard.onPlay, true);
-  HTMLMediaElement.prototype.play = guard.originalPlay;
   document.querySelectorAll('video, audio').forEach(function(media) {
     const state = guard.states.get(media);
     if (!state) return;
     media.muted = state.muted;
-    if (state.wasPlaying) guard.originalPlay.call(media).catch(function() {});
+    if (state.wasPlaying) media.play().catch(function() {});
   });
   delete window[key];
 })();
@@ -132,6 +131,7 @@ fun SocialWebView(
     }
 
     var isLoading by remember { mutableStateOf(true) }
+    var pageErrorMessage by remember { mutableStateOf<String?>(null) }
     var sslErrorOccurred by remember { mutableStateOf(false) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
     var lastRequestedSource by remember { mutableStateOf<BottomViewerSource?>(null) }
@@ -322,12 +322,25 @@ fun SocialWebView(
                         }
 
                         try {
-                            val intent = if (targetAppPackage != null && context.packageManager.getLaunchIntentForPackage(targetAppPackage) != null) {
+                            val appIntent = if (
+                                targetAppPackage != null &&
+                                context.packageManager.getLaunchIntentForPackage(targetAppPackage) != null
+                            ) {
                                 Intent(Intent.ACTION_VIEW, Uri.parse(initialUrl)).apply { setPackage(targetAppPackage) }
-                            } else {
-                                Intent(Intent.ACTION_VIEW, Uri.parse(initialUrl))
+                            } else null
+
+                            val openedInApp = try {
+                                if (appIntent != null) {
+                                    context.startActivity(appIntent)
+                                    true
+                                } else false
+                            } catch (_: Exception) {
+                                false
                             }
-                            context.startActivity(intent)
+
+                            if (!openedInApp) {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(initialUrl)))
+                            }
                         } catch (e: Exception) {
                             Toast.makeText(context, "Could not open browser/app: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                         }
@@ -344,7 +357,7 @@ fun SocialWebView(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (sslErrorOccurred) {
                 Column(
                     modifier = Modifier
@@ -413,6 +426,7 @@ fun SocialWebView(
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     super.onPageStarted(view, url, favicon)
                                     isLoading = true
+                                    pageErrorMessage = null
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -431,11 +445,35 @@ fun SocialWebView(
 
                                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                     super.onReceivedError(view, request, error)
-                                    isLoading = false
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        pageErrorMessage = error?.description?.toString()
+                                            ?: "The platform page could not be loaded."
+                                        Log.w("SplitCamWebView", "${source.name} main-frame load failed: $pageErrorMessage")
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: WebResourceResponse?
+                                ) {
+                                    super.onReceivedHttpError(view, request, errorResponse)
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        val status = errorResponse?.statusCode
+                                        pageErrorMessage = when (status) {
+                                            401, 403 -> "The platform denied access inside this embedded browser (HTTP $status). Use the official app or browser button above."
+                                            429 -> "The platform is temporarily limiting requests (HTTP 429). Wait and retry."
+                                            else -> "The platform returned HTTP ${status ?: "error"}."
+                                        }
+                                        Log.w("SplitCamWebView", "${source.name} main-frame HTTP error: $pageErrorMessage")
+                                    }
                                 }
                             }
 
                             loadUrl(initialUrl)
+                            onResume()
                             lastRequestedSource = source
                             webViewInstance = this
                         }
@@ -451,6 +489,36 @@ fun SocialWebView(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                if (pageErrorMessage != null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(DarkSurface.copy(alpha = 0.96f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "Unable to load ${source.displayName}",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(pageErrorMessage.orEmpty(), color = TextSecondary, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (source == BottomViewerSource.INSTAGRAM || source == BottomViewerSource.FACEBOOK)
+                                    "Meta may block sign-in in embedded browsers. Use the Open in App / Browser control above."
+                                else "Use Refresh to retry, or Open in App / Browser.",
+                                color = CyanPrimary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
 
                 if (isLoading) {
                     Box(
