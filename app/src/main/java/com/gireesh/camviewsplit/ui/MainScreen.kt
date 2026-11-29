@@ -183,18 +183,21 @@ fun MainScreen() {
         }
     }
 
-    // Effective bottom source and config for LOCAL_VIDEO_VIEWER mode vs CAMERA_COMPOSITION mode
-    val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode) {
+    // In Local Video Viewer mode, route the selected local playlist item into the
+    // composition pipeline. CameraX records the live camera and Media3 composes that
+    // camera recording with this exact local video into a clean full-screen output.
+    val selectedLocalVideo = localVideoPlaylist.getOrNull(currentLocalVideoIndex)
+    val effectiveBottomSource = remember(config.bottomState.source, currentOperatingMode, selectedLocalVideo) {
         if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
-            VideoSource.None
+            selectedLocalVideo?.let { VideoSource.GalleryVideo(it.uri, it.displayName) } ?: VideoSource.None
         } else {
             config.bottomState.source
         }
     }
 
-    val effectiveConfig = remember(config, currentOperatingMode) {
+    val effectiveConfig = remember(config, currentOperatingMode, effectiveBottomSource) {
         if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) {
-            config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
+            config.copy(bottomState = config.bottomState.copy(source = effectiveBottomSource))
         } else {
             config
         }
