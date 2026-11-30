@@ -43,7 +43,7 @@ fun AdjustableSplitLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(splitRatio.coerceIn(0.20f, 0.80f))
+                        .weight(splitRatio.coerceIn(0.25f, 0.75f))
                 ) {
                     topContent()
                 }
@@ -61,7 +61,7 @@ fun AdjustableSplitLayout(
                                     change.consume()
                                     if (totalHeightPx > 0f) {
                                         val deltaRatio = dragAmount.y / totalHeightPx
-                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.20f, 0.80f)
+                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.25f, 0.75f)
                                         onSplitRatioChange(newRatio)
                                     }
                                 }
@@ -85,7 +85,7 @@ fun AdjustableSplitLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight((1.0f - splitRatio).coerceIn(0.20f, 0.80f))
+                        .weight((1.0f - splitRatio).coerceIn(0.25f, 0.75f))
                 ) {
                     bottomContent()
                 }
