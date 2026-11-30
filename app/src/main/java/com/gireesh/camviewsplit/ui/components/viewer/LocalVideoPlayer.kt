@@ -40,6 +40,7 @@ import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun LocalVideoPlayer(
     videoList: List<LocalVideoItem>,
