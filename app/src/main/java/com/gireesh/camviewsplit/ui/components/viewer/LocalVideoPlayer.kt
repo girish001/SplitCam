@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -128,106 +126,104 @@ fun LocalVideoPlayer(
     val latestState by rememberUpdatedState(sectionState)
     val latestOnStateChange by rememberUpdatedState(onStateChange)
 
-    if (currentVideo == null || exoPlayer == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .clickable(enabled = !isRecording) { onSelectVideosClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Tap to load a video from this phone", color = Color.White)
-        }
-    } else {
-        val transform = remember(sectionState, videoDimensions, viewportSize) {
-            CompositionTransformEngine.calculateTransform(
-                sectionState = sectionState,
-                sourceDimensions = if (videoDimensions.isValid) videoDimensions else SourceVideoDimensions(1080, 1920, 0),
-                viewportWidthPx = viewportSize.width.toFloat().coerceAtLeast(1f),
-                viewportHeightPx = viewportSize.height.toFloat().coerceAtLeast(1f)
-            )
-        }
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .onSizeChanged { viewportSize = it }
-                .pointerInput(isRecording, viewportSize) {
-                    if (!isRecording) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val state = latestState
-                            val newZoom = (state.zoomScale * zoom).coerceIn(1f, 5f)
-                            val width = viewportSize.width.coerceAtLeast(1).toFloat()
-                            val height = viewportSize.height.coerceAtLeast(1).toFloat()
-                            latestOnStateChange(
-                                state.copy(
-                                    zoomScale = newZoom,
-                                    panOffset = Offset(
-                                        (state.panOffset.x + pan.x / width).coerceIn(-1.5f, 1.5f),
-                                        (state.panOffset.y + pan.y / height).coerceIn(-1.5f, 1.5f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clipToBounds()
+            .onSizeChanged { viewportSize = it }
+    ) {
+        if (currentVideo != null && exoPlayer != null) {
+            val transform = remember(sectionState, videoDimensions, viewportSize) {
+                CompositionTransformEngine.calculateTransform(
+                    sectionState = sectionState,
+                    sourceDimensions = if (videoDimensions.isValid) videoDimensions else SourceVideoDimensions(1080, 1920, 0),
+                    viewportWidthPx = viewportSize.width.toFloat().coerceAtLeast(1f),
+                    viewportHeightPx = viewportSize.height.toFloat().coerceAtLeast(1f)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(isRecording, viewportSize) {
+                        if (!isRecording) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val state = latestState
+                                val newZoom = (state.zoomScale * zoom).coerceIn(1f, 5f)
+                                val width = viewportSize.width.coerceAtLeast(1).toFloat()
+                                val height = viewportSize.height.coerceAtLeast(1).toFloat()
+                                latestOnStateChange(
+                                    state.copy(
+                                        zoomScale = newZoom,
+                                        panOffset = Offset(
+                                            (state.panOffset.x + pan.x / width).coerceIn(-1.5f, 1.5f),
+                                            (state.panOffset.y + pan.y / height).coerceIn(-1.5f, 1.5f)
+                                        )
                                     )
                                 )
+                            }
+                        }
+                    }
+                    .pointerInput(isRecording, uri) {
+                        if (!isRecording) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    latestOnStateChange(latestState.copy(zoomScale = 1f, panOffset = Offset.Zero))
+                                }
                             )
                         }
                     }
-                }
-                .pointerInput(isRecording, uri) {
-                    if (!isRecording) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                latestOnStateChange(latestState.copy(zoomScale = 1f, panOffset = Offset.Zero))
-                            }
-                        )
-                    }
-                }
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exoPlayer
-                        useController = false
-                        resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
-                },
-                update = { view ->
-                    view.player = exoPlayer
-                    view.resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = transform.scaleX,
-                        scaleY = transform.scaleY,
-                        translationX = transform.composePanX,
-                        translationY = transform.composePanY
-                    )
-            )
-
-            // Small circular photo/video picker button in bottom-left corner (~48dp diameter)
-            AnimatedVisibility(
-                visible = !isRecording,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = 16.dp)
             ) {
-                IconButton(
-                    onClick = { onSelectVideosClick() },
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = false
+                            resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    },
+                    update = { view ->
+                        view.player = exoPlayer
+                        view.resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    },
                     modifier = Modifier
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                        .border(1.dp, CyanPrimary, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FolderOpen,
-                        contentDescription = "Select Local Video",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = transform.scaleX,
+                            scaleY = transform.scaleY,
+                            translationX = transform.composePanX,
+                            translationY = transform.composePanY
+                        )
+                )
+            }
+        }
+
+        // Circular photo/video picker button in bottom-left corner (~48dp diameter)
+        // Positioned in common parent Box outside if conditional, always visible when idle (!isRecording)
+        AnimatedVisibility(
+            visible = !isRecording,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = 16.dp)
+        ) {
+            IconButton(
+                onClick = { onSelectVideosClick() },
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                    .border(1.dp, CyanPrimary, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderOpen,
+                    contentDescription = "Select Local Video",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
