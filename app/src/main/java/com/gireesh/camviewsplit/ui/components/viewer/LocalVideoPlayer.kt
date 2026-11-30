@@ -77,6 +77,7 @@ import androidx.media3.ui.PlayerView
 import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.LocalVideoItem
+import com.gireesh.camviewsplit.model.VideoSectionState
 import com.gireesh.camviewsplit.ui.theme.CyanPrimary
 import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
@@ -103,6 +104,8 @@ fun LocalVideoPlayer(
     onRemoveVideoClick: (Int) -> Unit,
     onClearSelectionClick: () -> Unit,
     onToggleFullScreenClick: () -> Unit,
+    sectionState: VideoSectionState = VideoSectionState(),
+    onStateChange: (VideoSectionState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
