@@ -99,6 +99,47 @@ class MediaRepository(private val context: Context) {
         File(context.filesDir, "local_playlist.json")
     }
 
+    private val lastSelectedUriFile: File by lazy {
+        File(context.filesDir, "last_selected_video_uri.json")
+    }
+
+    suspend fun saveLastSelectedVideoUri(uri: Uri, displayName: String = "") = withContext(Dispatchers.IO) {
+        try {
+            val json = JSONObject()
+            json.put("uri", uri.toString())
+            json.put("displayName", displayName)
+            lastSelectedUriFile.writeText(json.toString())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun loadLastSelectedVideoUri(): Pair<Uri, String>? = withContext(Dispatchers.IO) {
+        if (!lastSelectedUriFile.exists()) return@withContext null
+        try {
+            val text = lastSelectedUriFile.readText()
+            val json = JSONObject(text)
+            val uriStr = json.optString("uri", "")
+            val name = json.optString("displayName", "Local Video")
+            if (uriStr.isNotEmpty()) {
+                val uri = Uri.parse(uriStr)
+                val isAccessible = if (uri.scheme == "file") {
+                    File(uri.path ?: "").exists()
+                } else {
+                    try {
+                        context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                    } catch (_: Exception) { false }
+                }
+                if (isAccessible) {
+                    return@withContext Pair(uri, name)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        null
+    }
+
     suspend fun loadAllMedia() = withContext(Dispatchers.IO) {
         val captured = loadCapturedFromIndex()
         val imported = loadImportedFiles()

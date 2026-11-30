@@ -3,37 +3,38 @@ package com.gireesh.camviewsplit.ui.components.viewer
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gireesh.camviewsplit.model.LocalVideoItem
+import com.gireesh.camviewsplit.ui.theme.DarkBorder
+import com.gireesh.camviewsplit.ui.theme.DarkSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import com.gireesh.camviewsplit.model.LocalVideoItem
-import com.gireesh.camviewsplit.ui.theme.DarkBorder
-import com.gireesh.camviewsplit.ui.theme.DarkSurface
 
 @Composable
 fun BottomVideoViewer(
@@ -57,79 +58,59 @@ fun BottomVideoViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Local Video Multi-Picker Launcher using OpenMultipleDocuments for persistent URI access
-    val localVideoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-        onResult = { uris ->
-            if (uris.isNotEmpty()) {
+    // Native Android System Video Picker Launcher (PickVisualMedia VideoOnly)
+    val visualMediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            if (uri != null) {
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
-                        val accepted = mutableListOf<LocalVideoItem>()
-                        var failed = 0
-                        uris.forEach { uri ->
-                            val fileName = resolveFileName(context, uri)
-                            val canReadDirectly = try {
-                                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                                    pfd.statSize > 0L
-                                } ?: false
-                            } catch (_: Exception) { false }
+                        val fileName = resolveFileName(context, uri)
+                        val canReadDirectly = try {
+                            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                                pfd.statSize > 0L
+                            } ?: false
+                        } catch (_: Exception) { false }
 
-                            if (canReadDirectly) {
-                                try {
-                                    context.contentResolver.takePersistableUriPermission(
-                                        uri,
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    )
-                                } catch (_: Exception) {}
-                                accepted.add(LocalVideoItem(uri = uri, displayName = fileName))
+                        if (canReadDirectly) {
+                            try {
+                                context.contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                )
+                            } catch (_: Exception) {}
+                            LocalVideoItem(uri = uri, displayName = fileName)
+                        } else {
+                            val cacheDir = File(context.filesDir, "local_video_cache").apply { mkdirs() }
+                            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val cachedFile = File(cacheDir, "local_${UUID.randomUUID()}_${safeName}")
+                            val copied = try {
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    FileOutputStream(cachedFile).use { output -> input.copyTo(output) }
+                                } ?: 0L
+                            } catch (_: Exception) { 0L }
+
+                            if (copied > 0L && cachedFile.exists()) {
+                                LocalVideoItem(uri = Uri.fromFile(cachedFile), displayName = fileName)
                             } else {
-                                // Some document providers do not offer persistable grants.
-                                // Copy only those selections into app-private storage so the
-                                // playlist remains playable after the picker activity closes.
-                                val cacheDir = File(context.filesDir, "local_video_cache").apply { mkdirs() }
-                                val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                                val cachedFile = File(cacheDir, "local_${UUID.randomUUID()}_${safeName}")
-                                val copied = try {
-                                    context.contentResolver.openInputStream(uri)?.use { input ->
-                                        FileOutputStream(cachedFile).use { output -> input.copyTo(output) }
-                                    } ?: 0L
-                                } catch (_: Exception) {
-                                    0L
-                                }
-                                if (copied > 0L && cachedFile.exists()) {
-                                    accepted.add(LocalVideoItem(uri = Uri.fromFile(cachedFile), displayName = fileName))
-                                } else {
-                                    if (cachedFile.exists()) cachedFile.delete()
-                                    failed++
-                                }
+                                if (cachedFile.exists()) cachedFile.delete()
+                                null
                             }
                         }
-                        Pair(accepted, failed)
                     }
 
-                    val newItems = result.first
-                    val failedCount = result.second
-                    val uniqueItems = newItems.filter { newItem ->
-                        localVideoList.none { existing -> existing.uri == newItem.uri }
+                    if (result != null) {
+                        val existingIdx = localVideoList.indexOfFirst { it.uri == result.uri }
+                        if (existingIdx != -1) {
+                            onLocalIndexChange(existingIdx)
+                        } else {
+                            val updated = listOf(result) + localVideoList
+                            onLocalVideoListChange(updated)
+                            onLocalIndexChange(0)
+                        }
+                    } else {
+                        Toast.makeText(context, "Could not access selected video.", Toast.LENGTH_LONG).show()
                     }
-
-                    if (uniqueItems.isNotEmpty()) {
-                        onLocalVideoListChange(localVideoList + uniqueItems)
-                        if (localVideoList.isEmpty()) onLocalIndexChange(0)
-                    }
-
-                    val message = when {
-                        uniqueItems.isNotEmpty() && failedCount > 0 ->
-                            "Added ${uniqueItems.size} video(s); $failedCount could not be accessed."
-                        uniqueItems.isNotEmpty() ->
-                            "Added ${uniqueItems.size} video(s) to playlist."
-                        failedCount > 0 ->
-                            "Could not access $failedCount selected video(s). Try selecting them from the Files app."
-                        newItems.isNotEmpty() ->
-                            "Selected video(s) are already in the playlist."
-                        else -> "No playable videos were selected."
-                    }
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -201,7 +182,9 @@ fun BottomVideoViewer(
             onMuteChange = onMuteChange,
             onIndexChanged = onLocalIndexChange,
             onSelectVideosClick = {
-                localVideoPickerLauncher.launch(arrayOf("video/*"))
+                visualMediaPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                )
             },
             onRemoveVideoClick = { removeIdx ->
                 val updated = localVideoList.toMutableList().apply { removeAt(removeIdx) }
@@ -213,7 +196,7 @@ fun BottomVideoViewer(
             onClearSelectionClick = {
                 onLocalVideoListChange(emptyList())
                 onLocalIndexChange(0)
-                Toast.makeText(context, "Cleared local video playlist", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Cleared local video selection", Toast.LENGTH_SHORT).show()
             },
             onToggleFullScreenClick = onToggleFullScreenClick,
             modifier = Modifier.weight(1f).fillMaxWidth()
