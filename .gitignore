@@ -18,3 +18,5 @@ local.properties
 *.keystore
 *.p12
 *.pepk
+release-apk/
+/release-apk/
