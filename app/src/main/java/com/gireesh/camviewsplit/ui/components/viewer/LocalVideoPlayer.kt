@@ -90,6 +90,9 @@ fun LocalVideoPlayer(
         exoPlayer?.let { player ->
             player.volume = if (isRecording || isMuted) 0f else 1f
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            // Start the lower clip from its first frame when recording begins so
+            // the exported composition (which also starts at zero) stays in sync.
+            if (isRecording) player.seekTo(0L)
             player.playWhenReady = true
             player.play()
         }
