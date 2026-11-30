@@ -94,6 +94,17 @@ class CameraCaptureManager(
         _errorMessage.value = null
     }
 
+    fun setCameraZoom(zoomRatio: Float) {
+        primaryCamera?.let { camera ->
+            val zoomState = camera.cameraInfo.zoomState.value
+            val minRatio = zoomState?.minZoomRatio ?: 1.0f
+            val maxRatio = zoomState?.maxZoomRatio ?: 5.0f
+            val clampedZoom = zoomRatio.coerceIn(minRatio, maxRatio)
+            camera.cameraControl.setZoomRatio(clampedZoom)
+            Log.d(TAG, "CameraX setZoomRatio: $clampedZoom (range $minRatio-$maxRatio)")
+        }
+    }
+
     fun initializeCameraProvider(onReady: () -> Unit) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
         cameraProviderFuture.addListener({

@@ -81,9 +81,10 @@ fun InteractiveVideoViewport(
     hasCameraPermission: Boolean = true,
     onRequestCameraPermissionClick: (() -> Unit)? = null,
     onStateChange: (VideoSectionState) -> Unit,
-    onSelectGalleryMediaClick: () -> Unit,
-    onSwitchCameraClick: () -> Unit,
-    onRemoveSourceClick: () -> Unit,
+    onSelectGalleryMediaClick: () -> Unit = {},
+    onSwitchCameraClick: () -> Unit = {},
+    onRemoveSourceClick: () -> Unit = {},
+    onCameraZoomChange: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -160,22 +161,26 @@ fun InteractiveVideoViewport(
             .clipToBounds()
             .background(Color.Black)
             .onSizeChanged { viewportSize = it }
-            .pointerInput(state, isRecording) {
+            .pointerInput(state, isRecording, isCameraSource) {
                 if (!isRecording) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
-                        // Persist pan as a normalized fraction so export uses the same movement
-                        // regardless of the physical preview viewport size.
-                        val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
-                            pan.x / size.width.coerceAtLeast(1).toFloat(),
-                            pan.y / size.height.coerceAtLeast(1).toFloat()
-                        )
-                        onStateChange(
-                            state.copy(
-                                zoomScale = newZoom,
-                                panOffset = newPan
+                        if (isCameraSource) {
+                            val newZoom = (state.zoomScale * zoom).coerceIn(1.0f, 5.0f)
+                            onStateChange(state.copy(zoomScale = newZoom))
+                            onCameraZoomChange?.invoke(newZoom)
+                        } else {
+                            val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
+                            val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
+                                pan.x / size.width.coerceAtLeast(1).toFloat(),
+                                pan.y / size.height.coerceAtLeast(1).toFloat()
                             )
-                        )
+                            onStateChange(
+                                state.copy(
+                                    zoomScale = newZoom,
+                                    panOffset = newPan
+                                )
+                            )
+                        }
                     }
                 }
             }
