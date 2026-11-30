@@ -52,6 +52,8 @@ fun BottomVideoViewer(
     onContentScaleModeChange: (com.gireesh.camviewsplit.model.ContentScaleMode) -> Unit = {},
     isMuted: Boolean = false,
     onMuteChange: (Boolean) -> Unit = {},
+    sectionState: com.gireesh.camviewsplit.model.VideoSectionState = com.gireesh.camviewsplit.model.VideoSectionState(),
+    onStateChange: (com.gireesh.camviewsplit.model.VideoSectionState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -200,6 +202,8 @@ fun BottomVideoViewer(
             isMuted = isMuted,
             onMuteChange = onMuteChange,
             onIndexChanged = onLocalIndexChange,
+            sectionState = sectionState,
+            onStateChange = onStateChange,
             onSelectVideosClick = {
                 localVideoPickerLauncher.launch(arrayOf("video/*"))
             },

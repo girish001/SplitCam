@@ -1,11 +1,14 @@
 package com.gireesh.camviewsplit.ui.components.viewer
 
+import android.content.Intent
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeOff
@@ -49,6 +53,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +62,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,24 +81,26 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
 import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.LocalVideoItem
+import com.gireesh.camviewsplit.model.VideoSectionState
+import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
 import com.gireesh.camviewsplit.ui.theme.CyanPrimary
 import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
 import com.gireesh.camviewsplit.ui.theme.DarkSurfaceElevated
+import com.gireesh.camviewsplit.ui.theme.RecRed
 import com.gireesh.camviewsplit.ui.theme.TealAccent
 import com.gireesh.camviewsplit.ui.theme.TextPrimary
 import com.gireesh.camviewsplit.ui.theme.TextSecondary
+import com.gireesh.camviewsplit.util.CompositionTransformEngine
+import com.gireesh.camviewsplit.util.SourceVideoDimensions
 import kotlinx.coroutines.delay
-import java.util.Locale
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun LocalVideoPlayer(
     videoList: List<LocalVideoItem>,
@@ -98,11 +111,13 @@ fun LocalVideoPlayer(
     onContentScaleModeChange: (ContentScaleMode) -> Unit = {},
     isMuted: Boolean = false,
     onMuteChange: (Boolean) -> Unit = {},
-    onIndexChanged: (Int) -> Unit,
-    onSelectVideosClick: () -> Unit,
-    onRemoveVideoClick: (Int) -> Unit,
-    onClearSelectionClick: () -> Unit,
-    onToggleFullScreenClick: () -> Unit,
+    onIndexChanged: (Int) -> Unit = {},
+    onSelectVideosClick: () -> Unit = {},
+    onRemoveVideoClick: (Int) -> Unit = {},
+    onClearSelectionClick: () -> Unit = {},
+    onToggleFullScreenClick: () -> Unit = {},
+    sectionState: VideoSectionState = VideoSectionState(),
+    onStateChange: (VideoSectionState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -110,50 +125,51 @@ fun LocalVideoPlayer(
 
     val currentVideoList by rememberUpdatedState(videoList)
     val currentIdx by rememberUpdatedState(currentIndex)
+    val currentIsRecording by rememberUpdatedState(isRecording)
     val currentOnIndexChanged by rememberUpdatedState(onIndexChanged)
 
     val currentVideo = videoList.getOrNull(currentIndex)
 
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
-    var isPlaying by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(false) }
+
     var userPlaybackIntent by remember { mutableStateOf(true) }
     val currentUserPlaybackIntent by rememberUpdatedState(userPlaybackIntent)
-    val currentIsRecording by rememberUpdatedState(isRecording)
 
-    var volumeLevel by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
-    var previousVolumeBeforeRecording by remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
+    var volumeLevel by remember { mutableFloatStateOf(1f) }
+    var previousVolumeBeforeRecording by remember { mutableFloatStateOf(1f) }
 
-    // Capture the pre-recording volume only once per recording transition. A track
-    // change during recording must not overwrite this snapshot with the forced mute value.
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            previousVolumeBeforeRecording = exoPlayer?.volume ?: if (isMuted) 0f else volumeLevel
-            // Start the local clip at its beginning when the camera recording begins,
-            // so the exported lower half is aligned with the camera clip.
-            userPlaybackIntent = true
-            exoPlayer?.let { player ->
-                player.volume = 0f
-                player.seekTo(0L)
-                player.play()
-            }
+    var videoDimensions by remember { mutableStateOf(SourceVideoDimensions(isValid = false)) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Retrieve video metadata dimensions asynchronously
+    LaunchedEffect(currentVideo?.uri) {
+        val uri = currentVideo?.uri
+        videoDimensions = if (uri != null) {
+            CompositionTransformEngine.retrieveMediaDimensionsAsync(context, uri)
+        } else {
+            SourceVideoDimensions(isValid = false)
         }
     }
 
-    // Any player created or replaced during recording is immediately muted and kept playing.
-    LaunchedEffect(isRecording, exoPlayer) {
+    // Audio Isolation & Mute Control
+    LaunchedEffect(isRecording, isMuted) {
         exoPlayer?.let { player ->
             if (isRecording) {
-                // Keep the lower video moving while ensuring its audio cannot feed back into the mic.
+                if (!isMuted && previousVolumeBeforeRecording == 1f && player.volume > 0f) {
+                    previousVolumeBeforeRecording = player.volume
+                }
                 player.volume = 0f
-                player.play()
+                player.pause()
             } else {
-                player.volume = if (isMuted) 0f else previousVolumeBeforeRecording.coerceIn(0f, 1f)
+                val restoreVol = if (isMuted) 0f else previousVolumeBeforeRecording
+                player.volume = restoreVol
                 if (currentUserPlaybackIntent) player.play() else player.pause()
             }
         }
     }
-    var isAutoPlayNext by remember { mutableStateOf(true) }
 
+    var isAutoPlayNext by remember { mutableStateOf(true) }
     val currentAutoPlayNext by rememberUpdatedState(isAutoPlayNext)
 
     var currentPositionMs by remember { mutableLongStateOf(0L) }
@@ -161,10 +177,10 @@ fun LocalVideoPlayer(
 
     var playbackErrorMsg by remember { mutableStateOf<String?>(null) }
     var playbackErrorDetails by remember { mutableStateOf<String?>(null) }
-    var retryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var retryCount by remember { mutableIntStateOf(0) }
     var showPlaylistDrawer by remember { mutableStateOf(false) }
 
-    // App Lifecycle Management (Pause on Background, Resume on Foreground only if user intent is active)
+    // App Lifecycle Management
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -207,8 +223,6 @@ fun LocalVideoPlayer(
                             playbackErrorDetails = null
                         } else if (state == Player.STATE_ENDED) {
                             if (currentIsRecording) {
-                                // Keep the selected local source visible for the full camera
-                                // recording; do not advance to a different playlist item.
                                 seekTo(0L)
                                 play()
                             } else if (currentAutoPlayNext && currentVideoList.isNotEmpty()) {
@@ -227,7 +241,7 @@ fun LocalVideoPlayer(
                         val codeName = error.errorCodeName
                         val code = error.errorCode
 
-                        android.util.Log.e(
+                        Log.e(
                             "LocalVideoPlayer",
                             "ExoPlayer error [Code: $code ($codeName)]: $causeMsg",
                             error
@@ -259,10 +273,14 @@ fun LocalVideoPlayer(
     }
 
     Column(modifier = modifier.fillMaxSize().background(DarkSurface)) {
-        if (videoList.isEmpty() || currentVideo == null) {
-            // Empty Playlist State View
+        if (currentVideo == null) {
+            // Clean placeholder when no video is selected
             Box(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(DarkSurface)
+                    .clickable { onSelectVideosClick() }
+                    .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -276,63 +294,84 @@ fun LocalVideoPlayer(
                             .border(1.dp, CyanPrimary, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(32.dp))
+                        Icon(
+                            imageVector = Icons.Default.FolderOpen,
+                            contentDescription = "Select Video",
+                            tint = CyanPrimary,
+                            modifier = Modifier.size(32.dp)
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text("Local Video Storage Viewer", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "Browse and play videos saved on your phone storage with vertical swipe navigation.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = onSelectVideosClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color.Black),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Select Videos from Phone", fontWeight = FontWeight.Bold)
-                    }
+                    Text(
+                        text = "Tap to select a video from your phone",
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Opens native Android system video picker directly",
+                        color = CyanPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         } else {
-            // Active Local Video Player Container
+            // Active Local Video Player Container with Finger Pinch-Zoom & Drag-Pan
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(currentIndex, videoList.size) {
-                        var totalDrag = 0f
-                        detectVerticalDragGestures(
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                totalDrag += dragAmount
-                            },
-                            onDragEnd = {
-                                if (totalDrag < -100f) {
-                                    // Swipe Up -> Next Video
-                                    if (videoList.isNotEmpty()) {
-                                        val nextIdx = (currentIndex + 1) % videoList.size
-                                        onIndexChanged(nextIdx)
-                                    }
-                                } else if (totalDrag > 100f) {
-                                    // Swipe Down -> Previous Video
-                                    if (videoList.isNotEmpty()) {
-                                        val prevIdx = if (currentIndex - 1 < 0) videoList.size - 1 else currentIndex - 1
-                                        onIndexChanged(prevIdx)
-                                    }
-                                }
+                    .clipToBounds()
+                    .onSizeChanged { viewportSize = it }
+                    .pointerInput(sectionState, isRecording) {
+                        if (!isRecording) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newZoom = (sectionState.zoomScale * zoom).coerceIn(1.0f, 5.0f)
+
+                                val vw = viewportSize.width.coerceAtLeast(1)
+                                val vh = viewportSize.height.coerceAtLeast(1)
+
+                                val panFracX = (sectionState.panOffset.x + pan.x / vw.toFloat()).coerceIn(-1.5f, 1.5f)
+                                val panFracY = (sectionState.panOffset.y + pan.y / vh.toFloat()).coerceIn(-1.5f, 1.5f)
+
+                                onStateChange(
+                                    sectionState.copy(
+                                        zoomScale = newZoom,
+                                        panOffset = Offset(panFracX, panFracY)
+                                    )
+                                )
                             }
-                        )
+                        }
+                    }
+                    .pointerInput(sectionState, isRecording) {
+                        if (!isRecording) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    onStateChange(
+                                        sectionState.copy(
+                                            zoomScale = 1.0f,
+                                            panOffset = Offset.Zero
+                                        )
+                                    )
+                                }
+                            )
+                        }
                     }
             ) {
+                val transform = remember(sectionState, videoDimensions, viewportSize) {
+                    CompositionTransformEngine.calculateTransform(
+                        sectionState = sectionState,
+                        sourceDimensions = if (videoDimensions.isValid) videoDimensions else SourceVideoDimensions(1080, 1920, 0),
+                        viewportWidthPx = viewportSize.width.toFloat().coerceAtLeast(1f),
+                        viewportHeightPx = viewportSize.height.toFloat().coerceAtLeast(1f)
+                    )
+                }
+
                 if (playbackErrorMsg != null) {
                     Column(
                         modifier = Modifier
@@ -359,8 +398,7 @@ fun LocalVideoPlayer(
                         Text(
                             text = playbackErrorMsg!!,
                             color = TextSecondary,
-                            fontSize = 12.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            fontSize = 12.sp
                         )
                         if (playbackErrorDetails != null) {
                             Spacer(modifier = Modifier.height(4.dp))
@@ -368,8 +406,7 @@ fun LocalVideoPlayer(
                                 text = playbackErrorDetails!!,
                                 color = Color.Gray,
                                 fontSize = 10.sp,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                fontFamily = FontFamily.Monospace
                             )
                         }
                         Spacer(modifier = Modifier.height(16.dp))
@@ -395,11 +432,11 @@ fun LocalVideoPlayer(
                             Button(
                                 onClick = {
                                     try {
-                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                        val intent = Intent(Intent.ACTION_VIEW).apply {
                                             setDataAndType(currentVideo.uri, "video/*")
-                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
-                                        context.startActivity(android.content.Intent.createChooser(intent, "Play Video With"))
+                                        context.startActivity(Intent.createChooser(intent, "Play Video With"))
                                     } catch (_: Exception) {}
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -413,272 +450,166 @@ fun LocalVideoPlayer(
                         }
                     }
                 } else {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = transform.scaleX,
+                                scaleY = transform.scaleY,
+                                translationX = transform.composePanX,
+                                translationY = transform.composePanY
+                            )
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = exoPlayer
+                                    useController = false
+                                    resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    } else {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
+                                }
+                            },
+                            update = { view ->
+                                view.player = exoPlayer
+                                view.resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) {
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
-                            }
-                        },
-                        update = { view ->
-                            view.player = exoPlayer
-                            view.resizeMode = if (contentScaleMode == ContentScaleMode.FILL) {
-                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            } else {
-                                AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
-                // Keep the preview clean and prevent playback/playlist changes while
-                // the camera clip is being recorded for synchronized composition.
+                // Overlay Controls
                 if (!isRecording) {
-                    // Overlay Controls Header & Footer Bar
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                    // Header Overlay
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(DarkSurface.copy(alpha = 0.85f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentVideo.displayName,
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Video ${currentIndex + 1} of ${videoList.size} (Swipe Up/Down to Navigate)",
-                                color = TealAccent,
-                                fontSize = 10.sp
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onSelectVideosClick, modifier = Modifier.size(28.dp)) {
-                                Icon(imageVector = Icons.Default.FolderOpen, contentDescription = "Add Videos", tint = CyanPrimary, modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = { showPlaylistDrawer = !showPlaylistDrawer }, modifier = Modifier.size(28.dp)) {
-                                Icon(imageVector = Icons.Default.PlaylistPlay, contentDescription = "Playlist", tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = onToggleFullScreenClick, modifier = Modifier.size(28.dp)) {
-                                Icon(
-                                    imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = "Fullscreen",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Footer Playback Controls
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(DarkSurface.copy(alpha = 0.85f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        // Seek Progress Bar
+                        // Header Overlay
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(formatMs(currentPositionMs), color = TextSecondary, fontSize = 10.sp)
-                            Slider(
-                                value = if (totalDurationMs > 0) currentPositionMs.toFloat() / totalDurationMs.toFloat() else 0f,
-                                onValueChange = { frac ->
-                                    val targetMs = (frac * totalDurationMs).toLong()
-                                    exoPlayer?.seekTo(targetMs)
-                                    currentPositionMs = targetMs
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = CyanPrimary,
-                                    activeTrackColor = CyanPrimary,
-                                    inactiveTrackColor = DarkBorder
-                                ),
-                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                            )
-                            Text(formatMs(totalDurationMs), color = TextSecondary, fontSize = 10.sp)
-                        }
-
-                        // Playback Buttons Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(DarkSurface.copy(alpha = 0.85f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // Previous Video
-                                IconButton(
-                                    onClick = {
-                                        val prevIdx = if (currentIndex - 1 < 0) videoList.size - 1 else currentIndex - 1
-                                        onIndexChanged(prevIdx)
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-
-                                // Play / Pause
-                                IconButton(
-                                    onClick = {
-                                        exoPlayer?.let { p ->
-                                            if (p.isPlaying) {
-                                                userPlaybackIntent = false
-                                                p.pause()
-                                            } else {
-                                                userPlaybackIntent = true
-                                                p.play()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = "Play Pause",
-                                        tint = CyanPrimary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-
-                                // Next Video
-                                IconButton(
-                                    onClick = {
-                                        val nextIdx = (currentIndex + 1) % videoList.size
-                                        onIndexChanged(nextIdx)
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentVideo.displayName,
+                                    color = TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Pinch to Zoom (${String.format("%.1f", sectionState.zoomScale)}x) • Double-tap to reset",
+                                    color = TealAccent,
+                                    fontSize = 10.sp
+                                )
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                // Fit / Fill Toggle
+                                IconButton(onClick = onSelectVideosClick, modifier = Modifier.size(28.dp)) {
+                                    Icon(imageVector = Icons.Default.FolderOpen, contentDescription = "Change Video", tint = CyanPrimary, modifier = Modifier.size(16.dp))
+                                }
                                 IconButton(
                                     onClick = {
-                                        onContentScaleModeChange(if (contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL)
+                                        val nextMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL
+                                        onStateChange(sectionState.copy(contentScaleMode = nextMode))
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(imageVector = Icons.Default.AspectRatio, contentDescription = "Fit Fill", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(imageVector = Icons.Default.AspectRatio, contentDescription = "Fit/Fill Mode", tint = Color.White, modifier = Modifier.size(16.dp))
                                 }
-
-                                // Mute Toggle
                                 IconButton(
-                                    enabled = !isRecording,
                                     onClick = {
-                                        if (!isRecording) {
-                                            onMuteChange(!isMuted)
-                                            exoPlayer?.volume = if (!isMuted) 0f else volumeLevel
-                                        }
+                                        onStateChange(sectionState.resetAdjustments())
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                                        contentDescription = "Mute",
-                                        tint = if (isMuted) Color.Red else Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                // Autoplay Next Toggle
-                                IconButton(
-                                    onClick = { isAutoPlayNext = !isAutoPlayNext },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoMode,
-                                        contentDescription = "Autoplay Next",
-                                        tint = if (isAutoPlayNext) TealAccent else Color.Gray,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "Reset Zoom/Pan", tint = Color.LightGray, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
-                    }
-                }
 
-                // Playlist Drawer Overlay
-                androidx.compose.animation.AnimatedVisibility(visible = showPlaylistDrawer && !isRecording) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(DarkSurface.copy(alpha = 0.95f))
-                            .padding(12.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
+                        // Footer Playback Controls
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(DarkSurface.copy(alpha = 0.85f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(formatMs(currentPositionMs), color = TextSecondary, fontSize = 10.sp)
+                                Slider(
+                                    value = if (totalDurationMs > 0) currentPositionMs.toFloat() / totalDurationMs.toFloat() else 0f,
+                                    onValueChange = { frac ->
+                                        val targetMs = (frac * totalDurationMs).toLong()
+                                        exoPlayer?.seekTo(targetMs)
+                                        currentPositionMs = targetMs
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = CyanPrimary,
+                                        activeTrackColor = CyanPrimary,
+                                        inactiveTrackColor = DarkBorder
+                                    ),
+                                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                                )
+                                Text(formatMs(totalDurationMs), color = TextSecondary, fontSize = 10.sp)
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Selected Local Videos Playlist (${videoList.size})", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Row {
-                                    IconButton(onClick = onClearSelectionClick, modifier = Modifier.size(28.dp)) {
-                                        Icon(imageVector = Icons.Default.Delete, contentDescription = "Clear All", tint = Color.Red, modifier = Modifier.size(16.dp))
-                                    }
-                                    IconButton(onClick = { showPlaylistDrawer = false }, modifier = Modifier.size(28.dp)) {
-                                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close Playlist", tint = Color.White, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DarkBorder)
-
-                            LazyColumn(modifier = Modifier.weight(1f)) {
-                                itemsIndexed(videoList) { idx, item ->
-                                    val isCurrent = idx == currentIndex
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isCurrent) CyanPrimary.copy(alpha = 0.2f) else DarkSurfaceElevated)
-                                            .border(1.dp, if (isCurrent) CyanPrimary else DarkBorder, RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                onIndexChanged(idx)
-                                                showPlaylistDrawer = false
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            userPlaybackIntent = !userPlaybackIntent
+                                            if (userPlaybackIntent) {
+                                                exoPlayer?.play()
+                                            } else {
+                                                exoPlayer?.pause()
                                             }
-                                            .padding(10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        },
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        Text(
-                                            text = "${idx + 1}. ${item.displayName}",
-                                            color = if (isCurrent) CyanPrimary else Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f)
+                                        Icon(
+                                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = if (isPlaying) "Pause" else "Play",
+                                            tint = CyanPrimary,
+                                            modifier = Modifier.size(20.dp)
                                         )
-
-                                        IconButton(onClick = { onRemoveVideoClick(idx) }, modifier = Modifier.size(24.dp)) {
-                                            Icon(imageVector = Icons.Default.Close, contentDescription = "Remove", tint = Color.Gray, modifier = Modifier.size(14.dp))
-                                        }
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    IconButton(
+                                        onClick = {
+                                            val newMute = !isMuted
+                                            onMuteChange(newMute)
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                            contentDescription = "Mute",
+                                            tint = if (isMuted) RecRed else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
                     }
                 }
             }
@@ -687,8 +618,9 @@ fun LocalVideoPlayer(
 }
 
 private fun formatMs(ms: Long): String {
-    val totalSeconds = (ms / 1000).toInt()
+    if (ms <= 0) return "00:00"
+    val totalSeconds = ms / 1000
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    return String.format("%02d:%02d", minutes, seconds)
 }
