@@ -616,6 +616,8 @@ fun MainScreen() {
                                                                 topVideoUri = resolved.topUri,
                                                                 bottomVideoUri = resolved.bottomUri,
                                                                 config = effectiveConfig,
+                                                                 bottomWidthFraction = 1f,
+                                                                 loopBottomVideo = true,
                                                                 outputFile = cleanOutputFile,
                                                                 onSuccess = { exportedFile ->
                                                                     scope.launch(Dispatchers.IO) {
