@@ -205,12 +205,18 @@ fun MainScreen() {
     // Playlist restoration completion flag to prevent initial empty state race
     var isPlaylistLoaded by remember { mutableStateOf(false) }
 
-    // Restore Local Video Playlist from persistence
+    // Restore Local Video Playlist from persistence or automatically discover device videos
     LaunchedEffect(Unit) {
         val (savedList, savedIdx) = mediaRepository.loadLocalPlaylist()
         if (savedList.isNotEmpty()) {
             localVideoPlaylist = savedList
             currentLocalVideoIndex = savedIdx
+        } else {
+            val discovered = mediaRepository.queryAllLocalDeviceVideos()
+            if (discovered.isNotEmpty()) {
+                localVideoPlaylist = discovered
+                currentLocalVideoIndex = 0
+            }
         }
         isPlaylistLoaded = true
     }

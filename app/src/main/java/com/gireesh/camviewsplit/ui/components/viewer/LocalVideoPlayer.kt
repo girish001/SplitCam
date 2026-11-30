@@ -260,7 +260,7 @@ fun LocalVideoPlayer(
 
     Column(modifier = modifier.fillMaxSize().background(DarkSurface)) {
         if (videoList.isEmpty() || currentVideo == null) {
-            // Empty Playlist State View
+            // Simple empty state when no local videos are found
             Box(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 contentAlignment = Alignment.Center
@@ -269,38 +269,19 @@ fun LocalVideoPlayer(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .background(DarkSurfaceElevated, CircleShape)
-                            .border(1.dp, CyanPrimary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(32.dp))
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text("Local Video Storage Viewer", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "Browse and play videos saved on your phone storage with vertical swipe navigation.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        tint = CyanPrimary,
+                        modifier = Modifier.size(36.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = onSelectVideosClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color.Black),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Select Videos from Phone", fontWeight = FontWeight.Bold)
-                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "No local videos found on this device.",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         } else {

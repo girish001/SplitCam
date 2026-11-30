@@ -177,6 +177,54 @@ class MediaRepository(private val context: Context) {
         Pair(validItems, savedIdx.coerceIn(0, (validItems.size - 1).coerceAtLeast(0)))
     }
 
+    suspend fun queryAllLocalDeviceVideos(): List<LocalVideoItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<LocalVideoItem>()
+        val projection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.SIZE
+        )
+
+        try {
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${MediaStore.Video.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val durCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: "Local Video"
+                    val duration = if (durCol != -1) cursor.getLong(durCol) else 0L
+                    val size = if (sizeCol != -1) cursor.getLong(sizeCol) else 0L
+                    val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+
+                    val isReadable = try {
+                        context.contentResolver.openFileDescriptor(contentUri, "r")?.use { pfd ->
+                            pfd.statSize > 0L
+                        } ?: false
+                    } catch (_: Exception) { false }
+
+                    if (isReadable) {
+                        list.add(LocalVideoItem(contentUri, name, duration, size))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("SplitCamRecording", "Failed to query device MediaStore videos: ${e.message}", e)
+        }
+
+        Log.d("SplitCamRecording", "MediaStore video discovery completed. Total readable videos: ${list.size}")
+        list
+    }
+
     suspend fun clearLocalPlaylist() = withContext(Dispatchers.IO) {
         try {
             if (localPlaylistFile.exists()) localPlaylistFile.delete()
