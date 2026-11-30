@@ -199,7 +199,19 @@ class DualVideoComposer(
                     val topMediaItem = MediaItem.fromUri(topVideoUri)
                     val topEffectsList = mutableListOf<Effect>()
 
-                    val topState = config.topState
+                    val rawTopState = config.topState
+                    val isTopCamera = rawTopState.source is VideoSource.LiveCameraFront ||
+                        rawTopState.source is VideoSource.LiveCameraRear
+                    // CameraX zoom is baked into the recorded camera file. Neutralize the
+                    // transform here so Media3 never applies that zoom a second time.
+                    val topState = if (isTopCamera) {
+                        rawTopState.copy(
+                            zoomScale = 1.0f,
+                            panOffset = androidx.compose.ui.geometry.Offset.Zero
+                        )
+                    } else {
+                        rawTopState
+                    }
                     val splitRatio = config.splitRatio
 
                     val topMatrixTransform = MatrixTransformation { _ ->
@@ -215,7 +227,6 @@ class DualVideoComposer(
                     }
                     topEffectsList.add(topMatrixTransform)
 
-                    val isTopCamera = topState.source is VideoSource.LiveCameraFront || topState.source is VideoSource.LiveCameraRear
                     val removeTopAudio = if (isTopCamera) {
                         topState.isMuted || !config.isMicAudioEnabled
                     } else {

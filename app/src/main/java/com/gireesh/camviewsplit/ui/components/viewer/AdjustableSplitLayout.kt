@@ -1,7 +1,6 @@
 package com.gireesh.camviewsplit.ui.components.viewer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,14 +35,16 @@ fun AdjustableSplitLayout(
         }
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-            val totalHeightPx = with(LocalDensity.current) { constraints.maxHeight.toFloat() }
+            val density = LocalDensity.current
+            val dividerHeightPx = with(density) { 18.dp.toPx() }
+            val contentHeightPx = (constraints.maxHeight.toFloat() - dividerHeightPx).coerceAtLeast(1f)
 
             Column(modifier = Modifier.fillMaxSize()) {
                 // TOP SECTION
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(splitRatio.coerceIn(0.20f, 0.80f))
+                        .weight(splitRatio.coerceIn(0.25f, 0.75f))
                 ) {
                     topContent()
                 }
@@ -54,14 +55,13 @@ fun AdjustableSplitLayout(
                         .fillMaxWidth()
                         .height(18.dp)
                         .background(if (isRecording) RecRed.copy(alpha = 0.3f) else CyanPrimary.copy(alpha = 0.2f))
-                        .clickable(enabled = !isRecording) { onSplitRatioChange(0.5f) }
-                        .pointerInput(totalHeightPx, isRecording) {
+                        .pointerInput(contentHeightPx, isRecording, splitRatio) {
                             if (!isRecording) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
-                                    if (totalHeightPx > 0f) {
-                                        val deltaRatio = dragAmount.y / totalHeightPx
-                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.20f, 0.80f)
+                                    if (contentHeightPx > 0f) {
+                                        val deltaRatio = dragAmount.y / contentHeightPx
+                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.25f, 0.75f)
                                         onSplitRatioChange(newRatio)
                                     }
                                 }
@@ -85,7 +85,7 @@ fun AdjustableSplitLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight((1.0f - splitRatio).coerceIn(0.20f, 0.80f))
+                        .weight((1.0f - splitRatio).coerceIn(0.25f, 0.75f))
                 ) {
                     bottomContent()
                 }

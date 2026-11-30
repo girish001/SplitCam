@@ -147,7 +147,7 @@ object CompositionTransformEngine {
             return matrix
         }
 
-        val topRatio = splitRatio.coerceIn(0.15f, 0.85f)
+        val topRatio = splitRatio.coerceIn(0.25f, 0.75f)
         val sectionRatio = if (isTopSection) topRatio else (1.0f - topRatio)
         val sectionHeightPx = outputHeightPx * sectionRatio
 

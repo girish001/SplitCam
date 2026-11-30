@@ -135,15 +135,15 @@ fun MainScreen() {
     var isDeletingMedia by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences("splitcam_prefs", Context.MODE_PRIVATE) }
 
-    // Dual Video Composition Configuration (Restores saved splitRatio)
+    // Dual Video Composition Configuration (Restores saved splitRatio clamped to 25-75%)
     var config by remember {
-        val savedRatio = prefs.getFloat("split_ratio", 0.5f).coerceIn(0.20f, 0.80f)
+        val savedRatio = prefs.getFloat("split_ratio", 0.5f).coerceIn(0.25f, 0.75f)
         mutableStateOf(DualVideoCompositionConfig(splitRatio = savedRatio))
     }
 
-    // Persist split ratio on change
+    // Persist split ratio on change (clamped to 25-75%)
     LaunchedEffect(config.splitRatio) {
-        prefs.edit().putFloat("split_ratio", config.splitRatio).apply()
+        prefs.edit().putFloat("split_ratio", config.splitRatio.coerceIn(0.25f, 0.75f)).apply()
     }
 
     // Operating Mode Selection (Dual Camera Composition vs Local Video Viewer)
@@ -475,16 +475,40 @@ fun MainScreen() {
                     isRecording = isCameraCaptureBusy || isExportingComposition,
                     isFullScreenBottom = false,
                     topContent = {
-                        if (hasCameraPermission) {
-                            androidx.compose.ui.viewinterop.AndroidView(
-                                factory = { topPreviewView },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                                Text("Camera permission is required", color = Color.White)
-                            }
-                        }
+                        InteractiveVideoViewport(
+                            title = "TOP",
+                            state = config.topState,
+                            previewView = topPreviewView,
+                            isRecording = isCameraCaptureBusy || isExportingComposition,
+                            hasCameraPermission = hasCameraPermission,
+                            onRequestCameraPermissionClick = {
+                                val perms = mutableListOf(
+                                    Manifest.permission.CAMERA,
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                                permissionLauncher.launch(perms.toTypedArray())
+                            },
+                            onStateChange = { newState -> config = config.copy(topState = newState) },
+                            onSelectGalleryMediaClick = {
+                                targetSectionForPicker = "TOP"
+                                mediaPickerLauncher.launch("video/*")
+                            },
+                            onSwitchCameraClick = {
+                                val newSource = if (config.topState.source is VideoSource.LiveCameraFront) {
+                                    VideoSource.LiveCameraRear
+                                } else {
+                                    VideoSource.LiveCameraFront
+                                }
+                                config = config.copy(topState = config.topState.copy(source = newSource))
+                            },
+                            onRemoveSourceClick = {
+                                config = config.copy(topState = config.topState.copy(source = VideoSource.None))
+                            },
+                            onCameraZoomChange = { zoom ->
+                                cameraCaptureManager.setCameraZoom(zoom)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     },
                     bottomContent = {
                         BottomVideoViewer(
