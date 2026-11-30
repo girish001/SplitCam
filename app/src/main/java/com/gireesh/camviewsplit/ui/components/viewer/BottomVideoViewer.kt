@@ -2,38 +2,15 @@ package com.gireesh.camviewsplit.ui.components.viewer
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.util.UUID
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.gireesh.camviewsplit.model.LocalVideoItem
-import com.gireesh.camviewsplit.ui.theme.DarkBorder
-import com.gireesh.camviewsplit.ui.theme.DarkSurface
+import com.gireesh.camviewsplit.model.VideoSectionState
 
 @Composable
 fun BottomVideoViewer(
@@ -48,196 +25,69 @@ fun BottomVideoViewer(
     onSplitRatioChange: (Float) -> Unit = {},
     viewerWidthFraction: Float = 1.0f,
     onViewerWidthFractionChange: (Float) -> Unit = {},
-    contentScaleMode: com.gireesh.camviewsplit.model.ContentScaleMode = com.gireesh.camviewsplit.model.ContentScaleMode.FIT,
+    contentScaleMode: com.gireesh.camviewsplit.model.ContentScaleMode = com.gireesh.camviewsplit.model.ContentScaleMode.FILL,
     onContentScaleModeChange: (com.gireesh.camviewsplit.model.ContentScaleMode) -> Unit = {},
     isMuted: Boolean = false,
     onMuteChange: (Boolean) -> Unit = {},
-    sectionState: com.gireesh.camviewsplit.model.VideoSectionState = com.gireesh.camviewsplit.model.VideoSectionState(),
-    onStateChange: (com.gireesh.camviewsplit.model.VideoSectionState) -> Unit = {},
+    sectionState: VideoSectionState = VideoSectionState(),
+    onStateChange: (VideoSectionState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    // Local Video Multi-Picker Launcher using OpenMultipleDocuments for persistent URI access
-    val localVideoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-        onResult = { uris ->
-            if (uris.isNotEmpty()) {
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        val accepted = mutableListOf<LocalVideoItem>()
-                        var failed = 0
-                        uris.forEach { uri ->
-                            val fileName = resolveFileName(context, uri)
-                            val canReadDirectly = try {
-                                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                                    pfd.statSize > 0L
-                                } ?: false
-                            } catch (_: Exception) { false }
-
-                            if (canReadDirectly) {
-                                try {
-                                    context.contentResolver.takePersistableUriPermission(
-                                        uri,
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    )
-                                } catch (_: Exception) {}
-                                accepted.add(LocalVideoItem(uri = uri, displayName = fileName))
-                            } else {
-                                // Some document providers do not offer persistable grants.
-                                // Copy only those selections into app-private storage so the
-                                // playlist remains playable after the picker activity closes.
-                                val cacheDir = File(context.filesDir, "local_video_cache").apply { mkdirs() }
-                                val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                                val cachedFile = File(cacheDir, "local_${UUID.randomUUID()}_${safeName}")
-                                val copied = try {
-                                    context.contentResolver.openInputStream(uri)?.use { input ->
-                                        FileOutputStream(cachedFile).use { output -> input.copyTo(output) }
-                                    } ?: 0L
-                                } catch (_: Exception) {
-                                    0L
-                                }
-                                if (copied > 0L && cachedFile.exists()) {
-                                    accepted.add(LocalVideoItem(uri = Uri.fromFile(cachedFile), displayName = fileName))
-                                } else {
-                                    if (cachedFile.exists()) cachedFile.delete()
-                                    failed++
-                                }
-                            }
-                        }
-                        Pair(accepted, failed)
-                    }
-
-                    val newItems = result.first
-                    val failedCount = result.second
-                    val uniqueItems = newItems.filter { newItem ->
-                        localVideoList.none { existing -> existing.uri == newItem.uri }
-                    }
-
-                    if (uniqueItems.isNotEmpty()) {
-                        onLocalVideoListChange(localVideoList + uniqueItems)
-                        if (localVideoList.isEmpty()) onLocalIndexChange(0)
-                    }
-
-                    val message = when {
-                        uniqueItems.isNotEmpty() && failedCount > 0 ->
-                            "Added ${uniqueItems.size} video(s); $failedCount could not be accessed."
-                        uniqueItems.isNotEmpty() ->
-                            "Added ${uniqueItems.size} video(s) to playlist."
-                        failedCount > 0 ->
-                            "Could not access $failedCount selected video(s). Try selecting them from the Files app."
-                        newItems.isNotEmpty() ->
-                            "Selected video(s) are already in the playlist."
-                        else -> "No playable videos were selected."
-                    }
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri: Uri? ->
+            if (uri != null) {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {
+                    // Some providers grant access only for the current app session.
                 }
+                onLocalVideoListChange(listOf(LocalVideoItem(uri = uri, displayName = resolveVideoName(context, uri))))
+                onLocalIndexChange(0)
             }
         }
     )
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(DarkSurface)
-            .border(1.dp, DarkBorder, RoundedCornerShape(8.dp))
-            .padding(4.dp)
-    ) {
-        // Direct bottom-viewer size control. The value is the bottom section's
-        // percentage; AdjustableSplitLayout stores the complementary top ratio.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Bottom " + ((1f - splitRatio) * 100f).toInt() + "%",
-                color = com.gireesh.camviewsplit.ui.theme.TextPrimary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Slider(
-                value = (1f - splitRatio).coerceIn(0.20f, 0.80f),
-                onValueChange = { bottomRatio -> onSplitRatioChange(1f - bottomRatio) },
-                valueRange = 0.20f..0.80f,
-                enabled = !isRecording,
-                modifier = Modifier.weight(1f).height(28.dp)
-            )
-            Text(
-                text = "Top " + (splitRatio * 100f).toInt() + "%",
-                color = com.gireesh.camviewsplit.ui.theme.TextSecondary,
-                fontSize = 10.sp
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Viewer width " + (viewerWidthFraction * 100f).toInt() + "%",
-                color = com.gireesh.camviewsplit.ui.theme.TextPrimary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Slider(
-                value = viewerWidthFraction.coerceIn(0.40f, 1.0f),
-                onValueChange = onViewerWidthFractionChange,
-                valueRange = 0.40f..1.0f,
-                enabled = !isRecording,
-                modifier = Modifier.weight(1f).height(28.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Local storage video player
+    Box(modifier = modifier.fillMaxSize()) {
         LocalVideoPlayer(
-            videoList = localVideoList,
-            currentIndex = currentLocalIndex,
-            isFullScreen = isFullScreen,
+            videoList = localVideoList.take(1),
+            currentIndex = 0,
+            isFullScreen = false,
             isRecording = isRecording,
             contentScaleMode = contentScaleMode,
             onContentScaleModeChange = onContentScaleModeChange,
             isMuted = isMuted,
             onMuteChange = onMuteChange,
-            onIndexChanged = onLocalIndexChange,
+            onIndexChanged = {},
+            onSelectVideosClick = { if (!isRecording) picker.launch(arrayOf("video/*")) },
+            onRemoveVideoClick = {},
+            onClearSelectionClick = {},
+            onToggleFullScreenClick = {},
             sectionState = sectionState,
             onStateChange = onStateChange,
-            onSelectVideosClick = {
-                localVideoPickerLauncher.launch(arrayOf("video/*"))
-            },
-            onRemoveVideoClick = { removeIdx ->
-                val updated = localVideoList.toMutableList().apply { removeAt(removeIdx) }
-                onLocalVideoListChange(updated)
-                if (currentLocalIndex >= updated.size) {
-                    onLocalIndexChange((updated.size - 1).coerceAtLeast(0))
-                }
-            },
-            onClearSelectionClick = {
-                onLocalVideoListChange(emptyList())
-                onLocalIndexChange(0)
-                Toast.makeText(context, "Cleared local video playlist", Toast.LENGTH_SHORT).show()
-            },
-            onToggleFullScreenClick = onToggleFullScreenClick,
-            modifier = Modifier.weight(1f).fillMaxWidth()
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
 
-private fun resolveFileName(context: android.content.Context, uri: Uri): String {
-    var name = "Local_Video_${System.currentTimeMillis()}.mp4"
-    try {
-        val cursor = context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
-        cursor?.use {
-            if (it.moveToFirst()) {
-                val idx = it.getColumnIndex(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
-                if (idx != -1) {
-                    val displayName = it.getString(idx)
-                    if (!displayName.isNullOrBlank()) name = displayName
-                }
+private fun resolveVideoName(context: android.content.Context, uri: Uri): String {
+    val resolvedName: String? = try {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
             }
         }
-    } catch (_: Exception) {}
-    return name
+    } catch (_: Exception) {
+        null
+    }
+    return resolvedName?.takeIf { it.isNotBlank() } ?: "Phone video"
 }
