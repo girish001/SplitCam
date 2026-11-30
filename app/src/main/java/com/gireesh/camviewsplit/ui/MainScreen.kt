@@ -475,16 +475,40 @@ fun MainScreen() {
                     isRecording = isCameraCaptureBusy || isExportingComposition,
                     isFullScreenBottom = false,
                     topContent = {
-                        if (hasCameraPermission) {
-                            androidx.compose.ui.viewinterop.AndroidView(
-                                factory = { topPreviewView },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                                Text("Camera permission is required", color = Color.White)
-                            }
-                        }
+                        InteractiveVideoViewport(
+                            title = "TOP",
+                            state = config.topState,
+                            previewView = topPreviewView,
+                            isRecording = isCameraCaptureBusy || isExportingComposition,
+                            hasCameraPermission = hasCameraPermission,
+                            onRequestCameraPermissionClick = {
+                                val perms = mutableListOf(
+                                    Manifest.permission.CAMERA,
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                                permissionLauncher.launch(perms.toTypedArray())
+                            },
+                            onStateChange = { newState -> config = config.copy(topState = newState) },
+                            onSelectGalleryMediaClick = {
+                                targetSectionForPicker = "TOP"
+                                mediaPickerLauncher.launch("video/*")
+                            },
+                            onSwitchCameraClick = {
+                                val newSource = if (config.topState.source is VideoSource.LiveCameraFront) {
+                                    VideoSource.LiveCameraRear
+                                } else {
+                                    VideoSource.LiveCameraFront
+                                }
+                                config = config.copy(topState = config.topState.copy(source = newSource))
+                            },
+                            onRemoveSourceClick = {
+                                config = config.copy(topState = config.topState.copy(source = VideoSource.None))
+                            },
+                            onCameraZoomChange = { zoom ->
+                                cameraCaptureManager.setCameraZoom(zoom)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     },
                     bottomContent = {
                         BottomVideoViewer(

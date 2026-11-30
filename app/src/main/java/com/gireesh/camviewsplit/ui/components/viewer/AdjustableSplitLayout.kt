@@ -22,10 +22,10 @@ import com.gireesh.camviewsplit.ui.theme.RecRed
 
 @Composable
 fun AdjustableSplitLayout(
-    splitRatio: Float,
-    onSplitRatioChange: (Float) -> Unit,
-    isRecording: Boolean,
-    isFullScreenBottom: Boolean,
+    splitRatio: Float = 0.5f,
+    onSplitRatioChange: (Float) -> Unit = {},
+    isRecording: Boolean = false,
+    isFullScreenBottom: Boolean = false,
     topContent: @Composable () -> Unit,
     bottomContent: @Composable () -> Unit,
     modifier: Modifier = Modifier
@@ -43,17 +43,17 @@ fun AdjustableSplitLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(splitRatio.coerceIn(0.20f, 0.80f))
+                        .weight(splitRatio.coerceIn(0.25f, 0.75f))
                 ) {
                     topContent()
                 }
 
-                // DRAGGABLE DIVIDER HANDLE (Tap to Reset to 50:50)
+                // DRAGGABLE DIVIDER HANDLE
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(18.dp)
-                        .background(if (isRecording) RecRed.copy(alpha = 0.3f) else CyanPrimary.copy(alpha = 0.2f))
+                        .height(16.dp)
+                        .background(if (isRecording) RecRed.copy(alpha = 0.25f) else CyanPrimary.copy(alpha = 0.15f))
                         .clickable(enabled = !isRecording) { onSplitRatioChange(0.5f) }
                         .pointerInput(totalHeightPx, isRecording) {
                             if (!isRecording) {
@@ -61,7 +61,7 @@ fun AdjustableSplitLayout(
                                     change.consume()
                                     if (totalHeightPx > 0f) {
                                         val deltaRatio = dragAmount.y / totalHeightPx
-                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.20f, 0.80f)
+                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.25f, 0.75f)
                                         onSplitRatioChange(newRatio)
                                     }
                                 }
@@ -70,13 +70,13 @@ fun AdjustableSplitLayout(
                     contentAlignment = Alignment.Center
                 ) {
                     HorizontalDivider(
-                        thickness = 3.dp,
+                        thickness = 2.dp,
                         color = if (isRecording) RecRed else CyanPrimary
                     )
                     Box(
                         modifier = Modifier
-                            .height(6.dp)
-                            .fillMaxWidth(0.15f)
+                            .height(4.dp)
+                            .fillMaxWidth(0.12f)
                             .background(if (isRecording) RecRed else CyanPrimary, CircleShape)
                     )
                 }
@@ -85,7 +85,7 @@ fun AdjustableSplitLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight((1.0f - splitRatio).coerceIn(0.20f, 0.80f))
+                        .weight((1.0f - splitRatio).coerceIn(0.25f, 0.75f))
                 ) {
                     bottomContent()
                 }
