@@ -23,6 +23,10 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
         create("release") {
             val localProperties = Properties()
             val localPropertiesFile = rootProject.file("local.properties")
@@ -60,11 +64,12 @@ android {
                 storePassword = keystorePassword
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
+                enableV1Signing = true
+                enableV2Signing = true
             } else {
-                // Never sign a production release with the debug certificate.
                 logger.lifecycle(
                     "RELEASE SIGNING NOT CONFIGURED: missing ${missingConfigs.joinToString(", ")}. " +
-                        "Release APK will be unsigned for CI/local verification only."
+                        "Using debug signing for universal testing compatibility."
                 )
             }
         }
@@ -77,6 +82,7 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile?.exists() == true }
+                ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
