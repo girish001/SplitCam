@@ -200,11 +200,16 @@ class DualVideoComposer(
                     val topEffectsList = mutableListOf<Effect>()
 
                     val topState = config.topState
-                    val splitRatio = config.splitRatio
+                    val splitRatio = config.splitRatio.coerceIn(0.25f, 0.75f)
+                    val isTopCamera = topState.source is VideoSource.LiveCameraFront || topState.source is VideoSource.LiveCameraRear
+
+                    // Since CameraX zoom ratio is already encoded directly into the top camera MP4 recording file,
+                    // use zoomScale = 1.0f for camera export matrix so camera zoom is applied exactly ONCE!
+                    val exportTopState = if (isTopCamera) topState.copy(zoomScale = 1.0f) else topState
 
                     val topMatrixTransform = MatrixTransformation { _ ->
                         CompositionTransformEngine.calculateExportMatrix(
-                            sectionState = topState,
+                            sectionState = exportTopState,
                             splitRatio = splitRatio,
                             isTopSection = true,
                             isSingleTopMode = (bottomVideoUri == null),
@@ -215,7 +220,6 @@ class DualVideoComposer(
                     }
                     topEffectsList.add(topMatrixTransform)
 
-                    val isTopCamera = topState.source is VideoSource.LiveCameraFront || topState.source is VideoSource.LiveCameraRear
                     val removeTopAudio = if (isTopCamera) {
                         topState.isMuted || !config.isMicAudioEnabled
                     } else {
@@ -245,7 +249,7 @@ class DualVideoComposer(
                     val bottomEffectsList = mutableListOf<Effect>()
 
                     val bottomState = config.bottomState
-                    val splitRatio = config.splitRatio
+                    val splitRatio = config.splitRatio.coerceIn(0.25f, 0.75f)
 
                     val bottomMatrixTransform = MatrixTransformation { _ ->
                         CompositionTransformEngine.calculateExportMatrix(

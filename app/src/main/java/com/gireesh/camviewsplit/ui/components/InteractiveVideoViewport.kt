@@ -1,40 +1,19 @@
 package com.gireesh.camviewsplit.ui.components
 
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.CameraAlt
-import com.gireesh.camviewsplit.ui.theme.TextPrimary
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,9 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -64,9 +43,8 @@ import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.VideoSectionState
 import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.ui.theme.CyanPrimary
-import com.gireesh.camviewsplit.ui.theme.DarkBorder
 import com.gireesh.camviewsplit.ui.theme.DarkSurface
-import com.gireesh.camviewsplit.ui.theme.TealAccent
+import com.gireesh.camviewsplit.ui.theme.TextPrimary
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.SectionTransformResult
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
@@ -81,17 +59,18 @@ fun InteractiveVideoViewport(
     hasCameraPermission: Boolean = true,
     onRequestCameraPermissionClick: (() -> Unit)? = null,
     onStateChange: (VideoSectionState) -> Unit,
-    onSelectGalleryMediaClick: () -> Unit,
-    onSwitchCameraClick: () -> Unit,
-    onRemoveSourceClick: () -> Unit,
+    onSelectGalleryMediaClick: () -> Unit = {},
+    onSwitchCameraClick: () -> Unit = {},
+    onRemoveSourceClick: () -> Unit = {},
+    onCameraZoomChange: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
 
-    // ExoPlayer for imported gallery videos
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var galleryDimensions by remember { mutableStateOf(SourceVideoDimensions(isValid = false)) }
+
     LaunchedEffect(state.source) {
         val galleryUri = (state.source as? VideoSource.GalleryVideo)?.uri
         galleryDimensions = if (galleryUri != null) {
@@ -104,7 +83,6 @@ fun InteractiveVideoViewport(
     val isCameraSource = state.source is VideoSource.LiveCameraFront || state.source is VideoSource.LiveCameraRear
     val isGallerySource = state.source is VideoSource.GalleryVideo
 
-    // Manage ExoPlayer lifecycle when source is GalleryVideo
     DisposableEffect(state.source) {
         if (state.source is VideoSource.GalleryVideo) {
             val player = createSplitCamPlayer(context).apply {
@@ -126,8 +104,6 @@ fun InteractiveVideoViewport(
         }
     }
 
-    // Composition gallery audio is an intentional part of the composed source.
-    // Only the separate bottom viewer is paused for recording audio isolation.
     LaunchedEffect(state.isMuted, exoPlayer) {
         exoPlayer?.volume = if (state.isMuted) 0f else 1f
     }
@@ -144,12 +120,12 @@ fun InteractiveVideoViewport(
             )
         } else {
             SectionTransformResult(
-                scaleX = state.zoomScale,
-                scaleY = state.zoomScale,
-                normPanX = state.panOffset.x.coerceIn(-1.5f, 1.5f) * 2f,
-                normPanY = -state.panOffset.y.coerceIn(-1.5f, 1.5f) * 2f,
-                composePanX = state.panOffset.x * viewportSize.width,
-                composePanY = state.panOffset.y * viewportSize.height
+                scaleX = 1.0f,
+                scaleY = 1.0f,
+                normPanX = 0f,
+                normPanY = 0f,
+                composePanX = 0f,
+                composePanY = 0f
             )
         }
     }
@@ -160,35 +136,42 @@ fun InteractiveVideoViewport(
             .clipToBounds()
             .background(Color.Black)
             .onSizeChanged { viewportSize = it }
-            .pointerInput(state, isRecording) {
+            .pointerInput(state, isRecording, isCameraSource) {
                 if (!isRecording) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
-                        // Persist pan as a normalized fraction so export uses the same movement
-                        // regardless of the physical preview viewport size.
-                        val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
-                            pan.x / size.width.coerceAtLeast(1).toFloat(),
-                            pan.y / size.height.coerceAtLeast(1).toFloat()
-                        )
-                        onStateChange(
-                            state.copy(
-                                zoomScale = newZoom,
-                                panOffset = newPan
+                        if (isCameraSource) {
+                            val newZoom = (state.zoomScale * zoom).coerceIn(1.0f, 5.0f)
+                            onStateChange(state.copy(zoomScale = newZoom))
+                            onCameraZoomChange?.invoke(newZoom)
+                        } else {
+                            val newZoom = (state.zoomScale * zoom).coerceIn(0.8f, 4.0f)
+                            val newPan = state.panOffset + androidx.compose.ui.geometry.Offset(
+                                pan.x / size.width.coerceAtLeast(1).toFloat(),
+                                pan.y / size.height.coerceAtLeast(1).toFloat()
                             )
-                        )
+                            onStateChange(
+                                state.copy(
+                                    zoomScale = newZoom,
+                                    panOffset = newPan
+                                )
+                            )
+                        }
                     }
                 }
             }
     ) {
-        // Video Viewport Content (Camera or Video Player or Placeholder)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer(
-                    scaleX = previewTransform.scaleX,
-                    scaleY = previewTransform.scaleY,
-                    translationX = previewTransform.composePanX,
-                    translationY = previewTransform.composePanY
+                .then(
+                    if (isGallerySource) {
+                        Modifier.graphicsLayer(
+                            scaleX = previewTransform.scaleX,
+                            scaleY = previewTransform.scaleY,
+                            translationX = previewTransform.composePanX,
+                            translationY = previewTransform.composePanY
+                        )
+                    } else Modifier
                 )
         ) {
             when {
@@ -228,13 +211,6 @@ fun InteractiveVideoViewport(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Tap to grant camera permission",
-                                    color = CyanPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
                             }
                         }
                     }
@@ -245,20 +221,17 @@ fun InteractiveVideoViewport(
                             PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
-                                // Aspect fitting/cropping is handled by the shared transform engine.
                                 resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                             }
                         },
                         update = { view ->
                             view.player = exoPlayer
-                            // Aspect fitting/cropping is handled by the shared transform engine.
                             view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                         },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
                 else -> {
-                    // Placeholder when no video source is selected
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -266,156 +239,10 @@ fun InteractiveVideoViewport(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Tap Gallery or Camera below to select $title source",
+                            text = "Live Camera Preview",
                             color = Color.Gray,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        }
-
-        // Overlay Toolbar Controls (Visible when not recording)
-        AnimatedVisibility(
-            visible = !isRecording,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Section Title & Source Type Chip
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(DarkSurface.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                        .border(1.dp, DarkBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    val label = when (state.source) {
-                        is VideoSource.LiveCameraFront -> "$title (Front Cam)"
-                        is VideoSource.LiveCameraRear -> "$title (Rear Cam)"
-                        is VideoSource.GalleryVideo -> "$title (Gallery)"
-                        else -> title
-                    }
-                    Text(
-                        text = label,
-                        color = CyanPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                // Toolbar Controls
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Switch Camera Lens (if camera source)
-                    if (isCameraSource) {
-                        IconButton(
-                            onClick = onSwitchCameraClick,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Cameraswitch,
-                                contentDescription = "Switch Camera Lens",
-                                tint = TealAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    // Gallery Select or Replace Video Button
-                    IconButton(
-                        onClick = onSelectGalleryMediaClick,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = if (isGallerySource) Icons.Default.SwapHoriz else Icons.Default.FolderOpen,
-                            contentDescription = if (isGallerySource) "Replace Gallery Video" else "Import Gallery Video",
-                            tint = CyanPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Remove / Clear Gallery Video Button
-                    if (isGallerySource) {
-                        IconButton(
-                            onClick = onRemoveSourceClick,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove Source",
-                                tint = Color.Red,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    // Fit vs Fill Scale Toggle
-                    IconButton(
-                        onClick = {
-                            val nextMode = if (state.contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL
-                            onStateChange(state.copy(contentScaleMode = nextMode))
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AspectRatio,
-                            contentDescription = "Fit/Fill Mode",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Audio Mute Toggle
-                    IconButton(
-                        onClick = {
-                            onStateChange(state.copy(isMuted = !state.isMuted))
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = if (state.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = "Mute Audio",
-                            tint = if (state.isMuted) Color.Red else Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Reset Adjustments Button
-                    IconButton(
-                        onClick = {
-                            onStateChange(state.resetAdjustments())
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Reset Zoom/Pan",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
