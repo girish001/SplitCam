@@ -705,6 +705,8 @@ fun MainScreen() {
         }
     }
 
+}
+
 private suspend fun scanMediaFileAsync(context: Context, filePath: String, mimeType: String): Uri? {
     return withTimeoutOrNull(5000L) {
         suspendCancellableCoroutine { continuation ->
