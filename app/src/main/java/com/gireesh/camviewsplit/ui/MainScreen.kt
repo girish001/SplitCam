@@ -1201,13 +1201,22 @@ private suspend fun saveVideoToPublicGallery(context: Context, sourceFile: File,
             return@withContext null
         }
 
-        contentValues.clear()
-        contentValues.put(MediaStore.Video.Media.IS_PENDING, 0)
-        val updatedRows = context.contentResolver.update(uri, contentValues, null, null)
+        val updateValues = ContentValues().apply {
+            put(MediaStore.Video.Media.IS_PENDING, 0)
+        }
+        val updatedRows = context.contentResolver.update(uri, updateValues, null, null)
         if (updatedRows <= 0) {
-            android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): IS_PENDING update returned 0 rows.")
-            context.contentResolver.delete(uri, null, null)
-            return@withContext null
+            val isReadable = try {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    pfd.statSize > 0L
+                } ?: false
+            } catch (_: Exception) { false }
+
+            if (!isReadable) {
+                android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): IS_PENDING update returned 0 rows and file unreadable.")
+                context.contentResolver.delete(uri, null, null)
+                return@withContext null
+            }
         }
 
         return@withContext uri

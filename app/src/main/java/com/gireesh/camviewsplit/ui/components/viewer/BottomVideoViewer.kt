@@ -68,19 +68,19 @@ fun BottomVideoViewer(
                         var failed = 0
                         uris.forEach { uri ->
                             val fileName = resolveFileName(context, uri)
-                            val hasPersistedGrant = try {
-                                context.contentResolver.takePersistableUriPermission(
-                                    uri,
-                                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                )
-                                context.contentResolver.persistedUriPermissions.any {
-                                    it.uri == uri && it.isReadPermission
-                                }
-                            } catch (_: Exception) {
-                                false
-                            }
+                            val canReadDirectly = try {
+                                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                                    pfd.statSize > 0L
+                                } ?: false
+                            } catch (_: Exception) { false }
 
-                            if (hasPersistedGrant) {
+                            if (canReadDirectly) {
+                                try {
+                                    context.contentResolver.takePersistableUriPermission(
+                                        uri,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    )
+                                } catch (_: Exception) {}
                                 accepted.add(LocalVideoItem(uri = uri, displayName = fileName))
                             } else {
                                 // Some document providers do not offer persistable grants.
@@ -99,7 +99,7 @@ fun BottomVideoViewer(
                                 if (copied > 0L && cachedFile.exists()) {
                                     accepted.add(LocalVideoItem(uri = Uri.fromFile(cachedFile), displayName = fileName))
                                 } else {
-                                    cachedFile.delete()
+                                    if (cachedFile.exists()) cachedFile.delete()
                                     failed++
                                 }
                             }

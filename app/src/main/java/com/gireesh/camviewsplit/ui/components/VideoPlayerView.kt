@@ -97,7 +97,11 @@ fun VideoPlayerView(
     var zoomLevel by remember { mutableFloatStateOf(1.0f) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val exoPlayer = remember(item.uri) {
+    var playbackErrorMsg by remember { mutableStateOf<String?>(null) }
+    var playbackErrorDetails by remember { mutableStateOf<String?>(null) }
+    var retryCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+
+    val exoPlayer = remember(item.uri, retryCount) {
         createSplitCamPlayer(context).apply {
             setMediaItem(ExoMediaItem.fromUri(item.uri))
             prepare()
@@ -115,7 +119,24 @@ fun VideoPlayerView(
                 if (playbackState == Player.STATE_READY) {
                     val d = exoPlayer.duration
                     if (d > 0) duration = d
+                    playbackErrorMsg = null
+                    playbackErrorDetails = null
                 }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Video playback error"
+                val codeName = error.errorCodeName
+                val code = error.errorCode
+
+                android.util.Log.e(
+                    "VideoPlayerView",
+                    "ExoPlayer error [Code: $code ($codeName)]: $causeMsg",
+                    error
+                )
+
+                playbackErrorMsg = "Unplayable video format: $causeMsg"
+                playbackErrorDetails = "Code: $code ($codeName)\nCause: $causeMsg"
             }
         }
         exoPlayer.addListener(listener)
