@@ -71,12 +71,23 @@ fun BottomVideoViewer(
 }
 
 private fun resolveVideoName(context: android.content.Context, uri: Uri): String {
-    return try {
-        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+    val resolvedName: String? = try {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) cursor.getString(index)?.takeIf { it.isNotBlank() }
-            } else null
-        } ?: "Phone video"
-    } catch (_: Exception) { "Phone video" }
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+    return resolvedName?.takeIf { it.isNotBlank() } ?: "Phone video"
 }
