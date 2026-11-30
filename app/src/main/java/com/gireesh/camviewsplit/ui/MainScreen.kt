@@ -205,12 +205,12 @@ fun MainScreen() {
     // Playlist restoration completion flag to prevent initial empty state race
     var isPlaylistLoaded by remember { mutableStateOf(false) }
 
-    // Restore Local Video Playlist from persistence
+    // Restore only the last selected phone video, never an in-app playlist.
     LaunchedEffect(Unit) {
-        val (savedList, savedIdx) = mediaRepository.loadLocalPlaylist()
-        if (savedList.isNotEmpty()) {
-            localVideoPlaylist = savedList
-            currentLocalVideoIndex = savedIdx
+        val (savedList, _) = mediaRepository.loadLocalPlaylist()
+        savedList.firstOrNull()?.let { saved ->
+            localVideoPlaylist = listOf(saved)
+            currentLocalVideoIndex = 0
         }
         isPlaylistLoaded = true
     }
@@ -289,6 +289,12 @@ fun MainScreen() {
         }
     )
 
+    LaunchedEffect(hasCameraPermission) {
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
+    }
+
     // Refresh permission state on app ON_RESUME
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -303,10 +309,6 @@ fun MainScreen() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
-    }
-
-    LaunchedEffect(Unit) {
-        mediaRepository.loadAllMedia()
     }
 
     // Central Camera Source Coordinator Effect
@@ -464,195 +466,56 @@ fun MainScreen() {
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = DarkBackground
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .background(DarkBackground)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
+    Box(Modifier.fillMaxSize().background(DarkBackground)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AdjustableSplitLayout(
+                    splitRatio = config.splitRatio,
+                    onSplitRatioChange = { ratio -> config = config.copy(splitRatio = ratio) },
+                    isRecording = isCameraCaptureBusy || isExportingComposition,
+                    isFullScreenBottom = false,
+                    topContent = {
+                        if (hasCameraPermission) {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { topPreviewView },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                                Text("Camera permission is required", color = Color.White)
+                            }
+                        }
+                    },
+                    bottomContent = {
+                        BottomVideoViewer(
+                            localVideoList = localVideoPlaylist,
+                            currentLocalIndex = currentLocalVideoIndex,
+                            isFullScreen = false,
+                            isRecording = isCameraCaptureBusy || isExportingComposition,
+                            onLocalVideoListChange = { items -> localVideoPlaylist = items.take(1) },
+                            onLocalIndexChange = { currentLocalVideoIndex = 0 },
+                            onToggleFullScreenClick = {},
+                            splitRatio = config.splitRatio,
+                            onSplitRatioChange = { ratio -> config = config.copy(splitRatio = ratio) },
+                            viewerWidthFraction = 1f,
+                            onViewerWidthFractionChange = {},
+                            contentScaleMode = config.bottomState.contentScaleMode,
+                            onContentScaleModeChange = { mode -> config = config.copy(bottomState = config.bottomState.copy(contentScaleMode = mode)) },
+                            isMuted = config.bottomState.isMuted,
+                            onMuteChange = { muted -> config = config.copy(bottomState = config.bottomState.copy(isMuted = muted)) },
+                            sectionState = config.bottomState,
+                            onStateChange = { state -> config = config.copy(bottomState = state) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().height(82.dp).background(DarkBackground),
+                contentAlignment = Alignment.Center
             ) {
-                // Main Viewport Container (Top Video + Divider + Bottom Video) - Full Screen
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    when {
-                        selectedVideo != null -> {
-                            VideoPlayerView(
-                                item = selectedVideo!!,
-                                onBack = { selectedVideo = null },
-                                onDelete = { item -> performMediaDeletion(item) },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        selectedPhoto != null -> {
-                            PhotoViewer(
-                                item = selectedPhoto!!,
-                                onBack = { selectedPhoto = null },
-                                onDelete = { item -> performMediaDeletion(item) },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        else -> {
-                            AdjustableSplitLayout(
-                                splitRatio = config.splitRatio,
-                                onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
-                                isRecording = isCameraCaptureBusy || isExportingComposition,
-                                isFullScreenBottom = isFullScreenBottomViewer,
-                                topContent = {
-                                    InteractiveVideoViewport(
-                                        title = "TOP",
-                                        state = config.topState,
-                                        previewView = topPreviewView,
-                                        isRecording = isCameraCaptureBusy || isExportingComposition,
-                                        hasCameraPermission = hasCameraPermission,
-                                        onRequestCameraPermissionClick = {
-                                            val perms = mutableListOf(
-                                                Manifest.permission.CAMERA,
-                                                Manifest.permission.RECORD_AUDIO
-                                            )
-
-                                            permissionLauncher.launch(perms.toTypedArray())
-                                        },
-                                        onStateChange = { newState -> config = config.copy(topState = newState) },
-                                        onSelectGalleryMediaClick = {
-                                            targetSectionForPicker = "TOP"
-                                            mediaPickerLauncher.launch("video/*")
-                                        },
-                                        onSwitchCameraClick = {
-                                            val newSource = if (config.topState.source is VideoSource.LiveCameraFront) {
-                                                VideoSource.LiveCameraRear
-                                            } else {
-                                                VideoSource.LiveCameraFront
-                                            }
-                                            config = config.copy(topState = config.topState.copy(source = newSource))
-                                        },
-                                        onRemoveSourceClick = {
-                                            config = config.copy(topState = config.topState.copy(source = VideoSource.None))
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                },
-                                bottomContent = {
-                                    if (currentOperatingMode == OperatingMode.CAMERA_COMPOSITION) {
-                                        InteractiveVideoViewport(
-                                            title = "BOTTOM",
-                                            state = config.bottomState,
-                                            previewView = bottomPreviewView,
-                                            isRecording = isCameraCaptureBusy || isExportingComposition,
-                                            hasCameraPermission = hasCameraPermission,
-                                            onRequestCameraPermissionClick = {
-                                                val perms = mutableListOf(
-                                                    Manifest.permission.CAMERA,
-                                                    Manifest.permission.RECORD_AUDIO
-                                                )
-
-                                                permissionLauncher.launch(perms.toTypedArray())
-                                            },
-                                            onStateChange = { newState -> config = config.copy(bottomState = newState) },
-                                            onSelectGalleryMediaClick = {
-                                                targetSectionForPicker = "BOTTOM"
-                                                mediaPickerLauncher.launch("video/*")
-                                            },
-                                            onSwitchCameraClick = {
-                                                val newSource = if (config.bottomState.source is VideoSource.LiveCameraFront) {
-                                                    VideoSource.LiveCameraRear
-                                                } else {
-                                                    VideoSource.LiveCameraFront
-                                                }
-                                                config = config.copy(bottomState = config.bottomState.copy(source = newSource))
-                                            },
-                                            onRemoveSourceClick = {
-                                                config = config.copy(bottomState = config.bottomState.copy(source = VideoSource.None))
-                                            },
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        BottomVideoViewer(
-                                            localVideoList = localVideoPlaylist,
-                                            currentLocalIndex = currentLocalVideoIndex,
-                                            isFullScreen = isFullScreenBottomViewer,
-                                            isRecording = isCameraCaptureBusy || isExportingComposition,
-                                            onLocalVideoListChange = { newList -> localVideoPlaylist = newList },
-                                            onLocalIndexChange = { newIdx -> currentLocalVideoIndex = newIdx },
-                                            onToggleFullScreenClick = { isFullScreenBottomViewer = !isFullScreenBottomViewer },
-                                            splitRatio = config.splitRatio,
-                                            onSplitRatioChange = { newRatio -> config = config.copy(splitRatio = newRatio) },
-                                            viewerWidthFraction = bottomViewerWidthFraction,
-                                            onViewerWidthFractionChange = { bottomViewerWidthFraction = it },
-                                            contentScaleMode = config.bottomState.contentScaleMode,
-                                            onContentScaleModeChange = { mode -> config = config.copy(bottomState = config.bottomState.copy(contentScaleMode = mode)) },
-                                            isMuted = config.bottomState.isMuted,
-                                            onMuteChange = { muted -> config = config.copy(bottomState = config.bottomState.copy(isMuted = muted)) },
-                                            sectionState = config.bottomState,
-                                            onStateChange = { newState -> config = config.copy(bottomState = newState) },
-                                            modifier = Modifier.fillMaxWidth(bottomViewerWidthFraction).fillMaxSize()
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-
-                    // Floating Bottom Controls Row (Photo, Record Clean Video, Gallery View)
-                    if (selectedVideo == null && selectedPhoto == null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(DarkSurface)
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Photo Capture Button
-                                if (!isCameraCaptureBusy && !isExportingComposition) {
-                                    IconButton(
-                                        onClick = {
-                                            cameraCaptureManager.capturePhoto(
-                                                onSuccess = { uri, name ->
-                                                    scope.launch {
-                                                        val item = mediaRepository.addCapturedMedia(uri, false, name)
-                                                        selectedPhoto = item
-                                                        snackbarHostState.showSnackbar("Photo captured cleanly!")
-                                                    }
-                                                },
-                                                onError = { err ->
-                                                    scope.launch { snackbarHostState.showSnackbar(err) }
-                                                }
-                                            )
-                                        },
-                                        enabled = isPhotoCaptureAvailable,
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .background(if (isPhotoCaptureAvailable) DarkSurfaceElevated else DarkSurface, CircleShape)
-                                            .border(2.dp, if (isPhotoCaptureAvailable) CyanPrimary else Color.Gray, CircleShape)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PhotoCamera,
-                                            contentDescription = "Capture Photo",
-                                            tint = if (isPhotoCaptureAvailable) CyanPrimary else Color.Gray,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                } else {
-                                    Spacer(modifier = Modifier.size(52.dp))
-                                }
-
-                                // Clean Dual-Video Record / Stop Button
-                                Surface(
+                Surface(
                                     onClick = {
                                         val isTopCamera = effectiveConfig.topState.source is VideoSource.LiveCameraFront || effectiveConfig.topState.source is VideoSource.LiveCameraRear
                                         val isBottomCamera = effectiveBottomSource is VideoSource.LiveCameraFront || effectiveBottomSource is VideoSource.LiveCameraRear
@@ -828,157 +691,19 @@ fun MainScreen() {
                                         }
                                     }
                                 }
-
-                                // Video Size / Export Settings Button
-                                IconButton(
-                                    onClick = { showExportSettingsSheet = true },
-                                    enabled = !isCameraCaptureBusy && !isExportingComposition,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .background(DarkSurfaceElevated, CircleShape)
-                                        .border(1.dp, CyanPrimary.copy(alpha = 0.8f), CircleShape)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = "Video Size & Export Settings",
-                                        tint = CyanPrimary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Local Gallery Section (Captured Photos, Clean Exported Videos & Imported Media)
-                        GallerySection(
-                            mediaList = mediaList,
-                            onSelectMedia = { item ->
-                                if (item.isVideo) {
-                                    selectedVideo = item
-                                } else {
-                                    selectedPhoto = item
-                                }
-                            },
-                            onImportMedia = { uris ->
-                                scope.launch {
-                                    val batchResult = mediaRepository.importMediaUris(uris)
-                                    snackbarHostState.showSnackbar(batchResult.failureMessage)
-                                }
-                            },
-                            onDeleteMedia = { item ->
-                                performMediaDeletion(item)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(320.dp)
-                        )
-                    }
-
-                        // Resolve current live/gallery top and bottom URIs for Real Output Preview & Export
-                        val liveResolvedURIs = remember(effectiveConfig, sessionCameraRecordings, currentOperatingMode) {
-                            CompositionSourceResolver.resolve(
-                                config = effectiveConfig,
-                                recordingSession = sessionCameraRecordings,
-                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
-                            )
-                        }
-
-                // Export Settings Bottom Sheet Dialog
-                if (showExportSettingsSheet) {
-                    ExportSettingsBottomSheet(
-                        topMediaUri = liveResolvedURIs.topUri,
-                        bottomMediaUri = liveResolvedURIs.bottomUri,
-                        config = config,
-                        onConfigChange = { newConfig -> config = newConfig },
-                        onExportWithDimensions = { customWidth, customHeight ->
-                            val resolvedPair = CompositionSourceResolver.resolve(
-                                config = effectiveConfig,
-                                recordingSession = sessionCameraRecordings,
-                                isLocalViewerMode = (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER)
-                            )
-
-                            if (!resolvedPair.isValid) {
-                                scope.launch { snackbarHostState.showSnackbar(resolvedPair.errorMessage ?: "Video sources not ready for export.") }
-                                return@ExportSettingsBottomSheet
-                            }
-
-                            scope.launch {
-                                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())
-                                val cleanFileName = "SplitCam_${customWidth}x${customHeight}_$timestamp.mp4"
-                                val moviesDir = context.getExternalFilesDir("Movies") ?: context.filesDir
-                                val cleanOutputFile = File(moviesDir, cleanFileName)
-
-                                dualVideoComposer.exportComposition(
-                                    topVideoUri = resolvedPair.topUri,
-                                    bottomVideoUri = resolvedPair.bottomUri,
-                                    config = effectiveConfig,
-                                    bottomWidthFraction = if (currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER) bottomViewerWidthFraction else 1f,
-                                    loopBottomVideo = currentOperatingMode == OperatingMode.LOCAL_VIDEO_VIEWER,
-                                    outputFile = cleanOutputFile,
-                                    outputWidth = customWidth,
-                                    outputHeight = customHeight,
-                                    onSuccess = { exportedFile ->
-                                        scope.launch(Dispatchers.IO) {
-                                            val savedUri = saveVideoToPublicGallery(context, exportedFile, cleanFileName)
-                                            if (savedUri != null) {
-                                                val newItem = mediaRepository.addCapturedMedia(
-                                                    uri = savedUri,
-                                                    isVideo = true,
-                                                    displayName = cleanFileName
-                                                )
-                                                withContext(Dispatchers.Main) {
-                                                    selectedVideo = newItem
-                                                    snackbarHostState.showSnackbar("Exported $customWidth × $customHeight video saved to Movies/SplitCam/")
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onError = { err ->
-                                        scope.launch { snackbarHostState.showSnackbar("Export error: $err") }
-                                    }
-                                )
-                            }
-                        },
-                        onDismiss = { showExportSettingsSheet = false }
-                    )
-                }
-
-                // Composition Exporting Overlay Dialog / Progress Indicator
-                if (isExportingComposition) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.85f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                progress = { exportProgress },
-                                color = CyanPrimary,
-                                strokeWidth = 4.dp,
-                                modifier = Modifier.size(54.dp)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "Exporting Full-screen Camera + Local Video...",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "${(exportProgress * 100).toInt()}% - Zero UI elements in exported file",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
+            }
+        }
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+        if (isExportingComposition) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(progress = { exportProgress }, color = CyanPrimary)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Saving video… ${(exportProgress * 100).toInt()}%", color = Color.White)
                 }
             }
         }
     }
-}
 
 private suspend fun scanMediaFileAsync(context: Context, filePath: String, mimeType: String): Uri? {
     return withTimeoutOrNull(5000L) {
