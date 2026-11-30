@@ -1,11 +1,22 @@
 package com.gireesh.camviewsplit.ui.components.viewer
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -37,6 +49,7 @@ import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.LocalVideoItem
 import com.gireesh.camviewsplit.model.VideoSectionState
 import com.gireesh.camviewsplit.ui.components.createSplitCamPlayer
+import com.gireesh.camviewsplit.ui.theme.CyanPrimary
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
 import com.gireesh.camviewsplit.util.SourceVideoDimensions
 
@@ -114,11 +127,13 @@ fun LocalVideoPlayer(
 
     val latestState by rememberUpdatedState(sectionState)
     val latestOnStateChange by rememberUpdatedState(onStateChange)
-    val latestPicker by rememberUpdatedState(onSelectVideosClick)
 
     if (currentVideo == null || exoPlayer == null) {
         Box(
-            modifier = modifier.fillMaxSize().background(Color.Black).clickable(enabled = !isRecording) { onSelectVideosClick() },
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable(enabled = !isRecording) { onSelectVideosClick() },
             contentAlignment = Alignment.Center
         ) {
             Text("Tap to load a video from this phone", color = Color.White)
@@ -133,7 +148,9 @@ fun LocalVideoPlayer(
             )
         }
         Box(
-            modifier = modifier.fillMaxSize().clipToBounds()
+            modifier = modifier
+                .fillMaxSize()
+                .clipToBounds()
                 .onSizeChanged { viewportSize = it }
                 .pointerInput(isRecording, viewportSize) {
                     if (!isRecording) {
@@ -157,7 +174,6 @@ fun LocalVideoPlayer(
                 .pointerInput(isRecording, uri) {
                     if (!isRecording) {
                         detectTapGestures(
-                            onTap = { latestPicker() },
                             onDoubleTap = {
                                 latestOnStateChange(latestState.copy(zoomScale = 1f, panOffset = Offset.Zero))
                             }
@@ -179,13 +195,40 @@ fun LocalVideoPlayer(
                     view.resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer(
-                    scaleX = transform.scaleX,
-                    scaleY = transform.scaleY,
-                    translationX = transform.composePanX,
-                    translationY = transform.composePanY
-                )
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = transform.scaleX,
+                        scaleY = transform.scaleY,
+                        translationX = transform.composePanX,
+                        translationY = transform.composePanY
+                    )
             )
+
+            // Circular photo/video picker button in bottom-left corner of bottom video section
+            AnimatedVisibility(
+                visible = !isRecording,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 16.dp)
+            ) {
+                IconButton(
+                    onClick = { onSelectVideosClick() },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                        .border(1.dp, CyanPrimary, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = "Select Local Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
     }
 }
