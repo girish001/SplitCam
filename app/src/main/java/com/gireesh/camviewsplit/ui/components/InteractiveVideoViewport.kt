@@ -190,10 +190,12 @@ fun InteractiveVideoViewport(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(
-                    scaleX = previewTransform.scaleX,
-                    scaleY = previewTransform.scaleY,
-                    translationX = previewTransform.composePanX,
-                    translationY = previewTransform.composePanY
+                    // CameraX already applies live-camera zoom to both preview and recorded
+                    // camera frames. Do not scale the PreviewView a second time in Compose.
+                    scaleX = if (isCameraSource) 1f else previewTransform.scaleX,
+                    scaleY = if (isCameraSource) 1f else previewTransform.scaleY,
+                    translationX = if (isCameraSource) 0f else previewTransform.composePanX,
+                    translationY = if (isCameraSource) 0f else previewTransform.composePanY
                 )
         ) {
             when {
@@ -281,150 +283,6 @@ fun InteractiveVideoViewport(
             }
         }
 
-        // Overlay Toolbar Controls (Visible when not recording)
-        AnimatedVisibility(
-            visible = !isRecording,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Section Title & Source Type Chip
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(DarkSurface.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                        .border(1.dp, DarkBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    val label = when (state.source) {
-                        is VideoSource.LiveCameraFront -> "$title (Front Cam)"
-                        is VideoSource.LiveCameraRear -> "$title (Rear Cam)"
-                        is VideoSource.GalleryVideo -> "$title (Gallery)"
-                        else -> title
-                    }
-                    Text(
-                        text = label,
-                        color = CyanPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
 
-                // Toolbar Controls
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Switch Camera Lens (if camera source)
-                    if (isCameraSource) {
-                        IconButton(
-                            onClick = onSwitchCameraClick,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Cameraswitch,
-                                contentDescription = "Switch Camera Lens",
-                                tint = TealAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    // Gallery Select or Replace Video Button
-                    IconButton(
-                        onClick = onSelectGalleryMediaClick,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = if (isGallerySource) Icons.Default.SwapHoriz else Icons.Default.FolderOpen,
-                            contentDescription = if (isGallerySource) "Replace Gallery Video" else "Import Gallery Video",
-                            tint = CyanPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Remove / Clear Gallery Video Button
-                    if (isGallerySource) {
-                        IconButton(
-                            onClick = onRemoveSourceClick,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove Source",
-                                tint = Color.Red,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    // Fit vs Fill Scale Toggle
-                    IconButton(
-                        onClick = {
-                            val nextMode = if (state.contentScaleMode == ContentScaleMode.FILL) ContentScaleMode.FIT else ContentScaleMode.FILL
-                            onStateChange(state.copy(contentScaleMode = nextMode))
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AspectRatio,
-                            contentDescription = "Fit/Fill Mode",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Audio Mute Toggle
-                    IconButton(
-                        onClick = {
-                            onStateChange(state.copy(isMuted = !state.isMuted))
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = if (state.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = "Mute Audio",
-                            tint = if (state.isMuted) Color.Red else Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Reset Adjustments Button
-                    IconButton(
-                        onClick = {
-                            onStateChange(state.resetAdjustments())
-                        },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .background(DarkSurface.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Reset Zoom/Pan",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
