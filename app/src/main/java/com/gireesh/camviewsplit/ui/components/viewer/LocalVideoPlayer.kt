@@ -178,14 +178,12 @@ fun LocalVideoPlayer(
                         PlayerView(ctx).apply {
                             player = exoPlayer
                             useController = false
-                            resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                         }
                     },
                     update = { view ->
                         view.player = exoPlayer
-                        view.resizeMode = if (sectionState.contentScaleMode == ContentScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     },
                     modifier = Modifier
                         .fillMaxSize()
