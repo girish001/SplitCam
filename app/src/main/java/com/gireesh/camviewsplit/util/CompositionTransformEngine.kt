@@ -163,7 +163,8 @@ object CompositionTransformEngine {
         )
 
         // Keep the bottom video centered and honor the user's width adjustment.
-        matrix.postScale(transform.scaleX * widthFraction, transform.scaleY * sectionRatio)
+        val safeScaleX = if ((transform.scaleX * widthFraction).isFinite()) (transform.scaleX * widthFraction).coerceIn(0.1f, 10.0f) else 1.0f
+        val safeScaleY = if ((transform.scaleY * sectionRatio).isFinite()) (transform.scaleY * sectionRatio).coerceIn(0.1f, 10.0f) else 1.0f
 
         val translateNDC_Y = if (isTopSection) {
             (1.0f - topRatio) + transform.normPanY
@@ -171,7 +172,11 @@ object CompositionTransformEngine {
             -topRatio + transform.normPanY
         }
 
-        matrix.postTranslate(transform.normPanX * widthFraction, translateNDC_Y)
+        val safeTranslateX = if ((transform.normPanX * widthFraction).isFinite()) (transform.normPanX * widthFraction).coerceIn(-2.0f, 2.0f) else 0f
+        val safeTranslateY = if (translateNDC_Y.isFinite()) translateNDC_Y.coerceIn(-2.0f, 2.0f) else 0f
+
+        matrix.postScale(safeScaleX, safeScaleY)
+        matrix.postTranslate(safeTranslateX, safeTranslateY)
         return matrix
     }
 }
