@@ -534,7 +534,11 @@ fun MainScreen(
                             onLocalIndexChange = { currentLocalVideoIndex = 0 },
                             onToggleFullScreenClick = {},
                             splitRatio = config.splitRatio,
-                            onSplitRatioChange = { ratio -> config = config.copy(splitRatio = ratio) },
+                            onSplitRatioChange = { ratio ->
+                                val safeRatio = ratio.coerceIn(0.25f, 0.75f)
+                                config = config.copy(splitRatio = safeRatio)
+                                prefs.edit().putFloat("split_ratio", safeRatio).apply()
+                            },
                             viewerWidthFraction = 1f,
                             onViewerWidthFractionChange = {},
                             contentScaleMode = config.bottomState.contentScaleMode,
