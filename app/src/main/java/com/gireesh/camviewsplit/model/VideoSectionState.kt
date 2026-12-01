@@ -17,14 +17,14 @@ enum class ContentScaleMode {
 
 data class VideoSectionState(
     val source: VideoSource = VideoSource.None,
-    val contentScaleMode: ContentScaleMode = ContentScaleMode.FILL,
+    val contentScaleMode: ContentScaleMode = ContentScaleMode.FIT,
     val panOffset: Offset = Offset.Zero,
     val zoomScale: Float = 1.0f,
     val isMuted: Boolean = false
 ) {
     fun resetAdjustments(): VideoSectionState {
         return copy(
-            contentScaleMode = ContentScaleMode.FILL,
+            contentScaleMode = ContentScaleMode.FIT,
             panOffset = Offset.Zero,
             zoomScale = 1.0f
         )
