@@ -147,6 +147,9 @@ object CompositionTransformEngine {
             return matrix
         }
 
+        // Treat each source as occupying a fixed rectangle in the 9:16 output.
+        // The rectangle height is derived only from the persisted divider ratio;
+        // source aspect fitting and user zoom happen inside that rectangle.
         val topRatio = splitRatio.coerceIn(0.25f, 0.75f)
         val sectionRatio = if (isTopSection) topRatio else (1.0f - topRatio)
         val sectionHeightPx = outputHeightPx * sectionRatio
@@ -157,25 +160,21 @@ object CompositionTransformEngine {
             sectionState = sectionState,
             sourceDimensions = sourceDimensions,
             viewportWidthPx = sectionWidthPx,
-            viewportHeightPx = sectionHeightPx,
-            interactiveViewportWidthPx = sectionWidthPx,
-            interactiveViewportHeightPx = sectionHeightPx
+            viewportHeightPx = sectionHeightPx
         )
 
-        // Keep the bottom video centered and honor the user's width adjustment.
-        val safeScaleX = if ((transform.scaleX * widthFraction).isFinite()) (transform.scaleX * widthFraction).coerceIn(0.1f, 10.0f) else 1.0f
-        val safeScaleY = if ((transform.scaleY * sectionRatio).isFinite()) (transform.scaleY * sectionRatio).coerceIn(0.1f, 10.0f) else 1.0f
+        // MatrixTransformation operates on the full output frame. Convert the
+        // section-local fit/zoom into full-canvas normalized coordinates. Scaling
+        // Y by sectionRatio confines the source to its own vertical band; scaling
+        // pan by the same amount keeps a gesture local to that band.
+        val safeScaleX = (transform.scaleX * widthFraction).takeIf { it.isFinite() }?.coerceIn(0.1f, 10.0f) ?: 1.0f
+        val safeScaleY = (transform.scaleY * sectionRatio).takeIf { it.isFinite() }?.coerceIn(0.1f, 10.0f) ?: sectionRatio
+        val sectionCenterY = if (isTopSection) 1.0f - topRatio else -topRatio
+        val safeTranslateX = (transform.normPanX * widthFraction).takeIf { it.isFinite() }?.coerceIn(-2.0f, 2.0f) ?: 0f
+        val safeTranslateY = (sectionCenterY + transform.normPanY * sectionRatio)
+            .takeIf { it.isFinite() }?.coerceIn(-2.0f, 2.0f) ?: sectionCenterY
 
-        val translateNDC_Y = if (isTopSection) {
-            (1.0f - topRatio) + transform.normPanY
-        } else {
-            -topRatio + transform.normPanY
-        }
-
-        val safeTranslateX = if ((transform.normPanX * widthFraction).isFinite()) (transform.normPanX * widthFraction).coerceIn(-2.0f, 2.0f) else 0f
-        val safeTranslateY = if (translateNDC_Y.isFinite()) translateNDC_Y.coerceIn(-2.0f, 2.0f) else 0f
-
-        matrix.postScale(safeScaleX, safeScaleY)
+        matrix.setScale(safeScaleX, safeScaleY)
         matrix.postTranslate(safeTranslateX, safeTranslateY)
         return matrix
     }
