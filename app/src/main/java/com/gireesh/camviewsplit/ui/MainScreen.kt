@@ -137,15 +137,9 @@ fun MainScreen(
     var isDeletingMedia by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences("splitcam_prefs", Context.MODE_PRIVATE) }
 
-    // Dual Video Composition Configuration (Restores saved splitRatio clamped to 25-75%)
+    // Dual Video Composition Configuration (Fixed 50:50 splitRatio default)
     var config by remember {
-        val savedRatio = prefs.getFloat("split_ratio", 0.5f).coerceIn(0.25f, 0.75f)
-        mutableStateOf(DualVideoCompositionConfig(splitRatio = savedRatio))
-    }
-
-    // Persist split ratio on change (clamped to 25-75%)
-    LaunchedEffect(config.splitRatio) {
-        prefs.edit().putFloat("split_ratio", config.splitRatio.coerceIn(0.25f, 0.75f)).apply()
+        mutableStateOf(DualVideoCompositionConfig(splitRatio = 0.5f))
     }
 
     // Operating Mode Selection (Dual Camera Composition vs Local Video Viewer)
