@@ -469,12 +469,21 @@ class CameraCaptureManager(
                         startTimer()
                     }
                     is VideoRecordEvent.Finalize -> {
-                        val uri = if (!event.hasError() && primaryFile.exists() && primaryFile.length() > 0) Uri.fromFile(primaryFile) else null
-                        if (event.hasError() || uri == null) {
+                        val isFileValid = primaryFile.exists() && primaryFile.length() > 0L
+                        val isNonFatalError = event.hasError() && isFileValid && (
+                            event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR
+                        )
+                        val isFatalError = event.hasError() && !isNonFatalError
+
+                        val uri = if (isFileValid && !isFatalError) Uri.fromFile(primaryFile) else null
+                        if (isFatalError || uri == null) {
                             primaryFailureReason = "primary stream finalize error=" + event.error +
                                 (event.cause?.localizedMessage?.let { ": $it" } ?: "")
+                        } else if (isNonFatalError) {
+                            Log.w(TAG, "Primary stream finalized with non-fatal notice (error=${event.error}), valid file retained: ${primaryFile.length()} bytes")
                         }
-                        coordinator.onPrimaryFinalized(uri, event.hasError() || uri == null)
+                        coordinator.onPrimaryFinalized(uri, isFatalError || uri == null)
                         checkCoordinatorTerminal()
                     }
                 }
