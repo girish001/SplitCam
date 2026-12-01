@@ -469,21 +469,23 @@ class CameraCaptureManager(
                         startTimer()
                     }
                     is VideoRecordEvent.Finalize -> {
-                        val isFileValid = primaryFile.exists() && primaryFile.length() > 0L
-                        val isNonFatalError = event.hasError() && isFileValid && (
-                            event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ||
-                            event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR
-                        )
-                        val isFatalError = event.hasError() && !isNonFatalError
-
-                        val uri = if (isFileValid && !isFatalError) Uri.fromFile(primaryFile) else null
-                        if (isFatalError || uri == null) {
-                            primaryFailureReason = "primary stream finalize error=" + event.error +
-                                (event.cause?.localizedMessage?.let { ": $it" } ?: "")
-                        } else if (isNonFatalError) {
-                            Log.w(TAG, "Primary stream finalized with non-fatal notice (error=${event.error}), valid file retained: ${primaryFile.length()} bytes")
+                        val isFileValid = primaryFile.isFile && primaryFile.length() > 0L
+                        // CameraX ERROR_NO_VALID_DATA (8) and ERROR_RECORDER_ERROR (7)
+                        // indicate an invalid/unrecoverable recording. A non-empty file is
+                        // not sufficient evidence that its MP4 container is usable.
+                        val hasFinalizeError = event.hasError()
+                        val uri = if (!hasFinalizeError && isFileValid) Uri.fromFile(primaryFile) else null
+                        if (uri == null) {
+                            primaryFailureReason = "primary stream finalize error=${event.error}" +
+                                (event.cause?.localizedMessage?.let { ": $it" } ?: "") +
+                                if (!isFileValid) " (missing or empty output)" else ""
+                            if (primaryFile.exists()) {
+                                try { primaryFile.delete() } catch (deleteError: Exception) {
+                                    Log.w(TAG, "Could not delete invalid primary recording", deleteError)
+                                }
+                            }
                         }
-                        coordinator.onPrimaryFinalized(uri, isFatalError || uri == null)
+                        coordinator.onPrimaryFinalized(uri, uri == null)
                         checkCoordinatorTerminal()
                     }
                 }
