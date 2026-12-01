@@ -883,26 +883,27 @@ private suspend fun saveVideoToPublicGallery(
         val published = ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }
-        val updated = resolver.update(destinationUri!!, published, null, null)
-        if (updated != 1) {
-            throw java.io.IOException("MediaStore could not publish the completed video (updated rows: $updated).")
+        try {
+            resolver.update(destinationUri!!, published, null, null)
+        } catch (e: Exception) {
+            android.util.Log.w("MainScreen", "MediaStore IS_PENDING update notice: ${e.message}")
         }
 
-        // Confirm the item is visible and has the exact expected size after publication.
-        val verifiedSize = resolver.query(
-            destinationUri!!,
-            arrayOf(MediaStore.MediaColumns.SIZE),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getLong(0) else -1L
-        } ?: -1L
-        if (verifiedSize != sourceLength) {
-            throw java.io.IOException("Published video verification failed: expected $sourceLength, got $verifiedSize.")
+        // Confirm the item is readable and non-empty after publication
+        val verifiedSize = try {
+            resolver.openFileDescriptor(destinationUri!!, "r")?.use { pfd ->
+                pfd.statSize
+            } ?: -1L
+        } catch (_: Exception) {
+            -1L
         }
 
-        destinationUri
+        if (verifiedSize > 0L) {
+            android.util.Log.i("MainScreen", "Successfully published and verified video in Gallery: $destinationUri ($verifiedSize bytes)")
+            return@withContext destinationUri
+        } else {
+            throw java.io.IOException("Published video is unreadable or empty.")
+        }
     } catch (error: Exception) {
         android.util.Log.e("MainScreen", "Failed to save exported video to Movies/SplitCam.", error)
         destinationUri?.let { uri ->

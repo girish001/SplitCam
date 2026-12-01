@@ -317,6 +317,7 @@ class DualVideoComposer(
 
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(listener)
                     .build()
 
