@@ -244,7 +244,7 @@ class DualVideoComposer(
                 // Bottom Video Sequence
                 if (bottomVideoUri != null) {
                     val bottomMediaItemBuilder = MediaItem.Builder().setUri(bottomVideoUri)
-                    if (topDurationMs > 0L) {
+                    if (!loopBottomVideo && topDurationMs > 0L) {
                         bottomMediaItemBuilder.setClippingConfiguration(
                             MediaItem.ClippingConfiguration.Builder()
                                 .setStartPositionMs(0L)
@@ -256,7 +256,7 @@ class DualVideoComposer(
                     val bottomEffectsList = mutableListOf<Effect>()
 
                     val bottomState = config.bottomState
-                    val splitRatio = config.splitRatio
+                    val splitRatio = config.splitRatio.coerceIn(0.25f, 0.75f)
 
                     val bottomMatrixTransform = MatrixTransformation { _ ->
                         CompositionTransformEngine.calculateExportMatrix(
@@ -272,10 +272,24 @@ class DualVideoComposer(
                     bottomEffectsList.add(bottomMatrixTransform)
 
                     val isBottomCamera = bottomState.source is VideoSource.LiveCameraFront || bottomState.source is VideoSource.LiveCameraRear
+                    var bottomHasAudio = false
+                    withContext(Dispatchers.IO) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, bottomVideoUri)
+                            val hasAudioStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                            bottomHasAudio = "yes".equals(hasAudioStr, ignoreCase = true) || "true".equals(hasAudioStr, ignoreCase = true)
+                        } catch (_: Exception) {
+                            bottomHasAudio = false
+                        } finally {
+                            try { retriever.release() } catch (_: Exception) {}
+                        }
+                    }
+
                     val removeBottomAudio = if (isBottomCamera) {
                         bottomState.isMuted || !config.isMicAudioEnabled
                     } else {
-                        bottomState.isMuted
+                        bottomState.isMuted || !bottomHasAudio
                     }
 
                     val bottomEditedItem = EditedMediaItem.Builder(bottomMediaItem)
