@@ -137,9 +137,13 @@ fun MainScreen(
     var isDeletingMedia by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences("splitcam_prefs", Context.MODE_PRIVATE) }
 
-    // Dual Video Composition Configuration (Fixed 50:50 splitRatio default)
+    // Restore the user's last selected split ratio; default to 50:50 only on first use.
     var config by remember {
-        mutableStateOf(DualVideoCompositionConfig(splitRatio = 0.5f))
+        mutableStateOf(
+            DualVideoCompositionConfig(
+                splitRatio = prefs.getFloat("split_ratio", 0.5f).coerceIn(0.25f, 0.75f)
+            )
+        )
     }
 
     // Operating Mode Selection (Dual Camera Composition vs Local Video Viewer)
@@ -477,7 +481,11 @@ fun MainScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AdjustableSplitLayout(
                     splitRatio = config.splitRatio,
-                    onSplitRatioChange = { ratio -> config = config.copy(splitRatio = ratio) },
+                    onSplitRatioChange = { ratio ->
+                        val safeRatio = ratio.coerceIn(0.25f, 0.75f)
+                        config = config.copy(splitRatio = safeRatio)
+                        prefs.edit().putFloat("split_ratio", safeRatio).apply()
+                    },
                     isRecording = isCameraCaptureBusy || isExportingComposition,
                     isFullScreenBottom = false,
                     topContent = {
@@ -877,10 +885,24 @@ private suspend fun saveVideoToPublicGallery(
         val published = ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }
-        try {
-            resolver.update(destinationUri!!, published, null, null)
-        } catch (e: Exception) {
-            android.util.Log.w("MainScreen", "MediaStore IS_PENDING update notice: ${e.message}")
+        // Publishing is mandatory. Do not report success if MediaStore did not
+        // transition this exact pending row to a published row.
+        val updatedRows = resolver.update(destinationUri!!, published, null, null)
+        if (updatedRows != 1) {
+            throw java.io.IOException("MediaStore publication failed: expected one updated row, got $updatedRows.")
+        }
+
+        val publishedState = resolver.query(
+            destinationUri!!,
+            arrayOf(MediaStore.MediaColumns.IS_PENDING),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else -1
+        } ?: -1
+        if (publishedState != 0) {
+            throw java.io.IOException("MediaStore item is still pending after publication.")
         }
 
         // Confirm the item is readable and non-empty after publication
