@@ -291,9 +291,19 @@ fun MainScreen(
         }
     )
 
-    LaunchedEffect(hasCameraPermission) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    // Ask only after the user has entered the recorder screen. Include legacy
+    // storage permission only on Android 9 and earlier, where public Movies writes
+    // still require it.
+    LaunchedEffect(Unit) {
+        val missingPermissions = buildList {
+            if (!hasCameraPermission) add(Manifest.permission.CAMERA)
+            if (!hasAudioPermission) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !hasWriteStoragePermission) {
+                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+        if (missingPermissions.isNotEmpty()) {
+            permissionLauncher.launch(missingPermissions.toTypedArray())
         }
     }
 
