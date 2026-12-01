@@ -5,6 +5,8 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -50,5 +52,18 @@ fun createSplitCamPlayer(context: Context): ExoPlayer {
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         .setMediaCodecSelector(codecSelector)
 
-    return ExoPlayer.Builder(context.applicationContext, renderersFactory).build()
+    return ExoPlayer.Builder(context.applicationContext, renderersFactory)
+        .build()
+        .apply {
+            // CameraX microphone capture must not cause ExoPlayer to abandon audio
+            // focus and silence the selected reaction video during recording.
+            // The user explicitly controls mute through the app's mute setting.
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ false
+            )
+        }
 }
