@@ -294,6 +294,35 @@ class DualVideoComposer(
                     .setEffects(Effects(emptyList(), compositionEffects))
                     .build()
 
+                val isEmulator = android.os.Build.FINGERPRINT.startsWith("generic", ignoreCase = true) ||
+                    android.os.Build.FINGERPRINT.contains("emulator", ignoreCase = true) ||
+                    android.os.Build.MODEL.contains("emulator", ignoreCase = true) ||
+                    android.os.Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
+                    android.os.Build.HARDWARE.equals("goldfish", ignoreCase = true) ||
+                    android.os.Build.HARDWARE.equals("ranchu", ignoreCase = true) ||
+                    android.os.Build.PRODUCT.contains("sdk_gphone", ignoreCase = true)
+
+                val codecSelector = if (isEmulator) {
+                    androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                            .getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                            .sortedByDescending { it.softwareOnly }
+                    }
+                } else {
+                    androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                }
+
+                val decoderFactory = androidx.media3.transformer.DefaultDecoderFactory.Builder(context.applicationContext)
+                    .setEnableDecoderFallback(true)
+                    .setMediaCodecSelector(codecSelector)
+                    .build()
+
+                val assetLoaderFactory = androidx.media3.transformer.DefaultAssetLoaderFactory(
+                    context.applicationContext,
+                    decoderFactory,
+                    androidx.media3.common.util.Clock.DEFAULT
+                )
+
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         Log.d(TAG, "Dual video composition exported successfully to ${outputFile.absolutePath}")
@@ -309,13 +338,22 @@ class DualVideoComposer(
                         exportResult: ExportResult,
                         exportException: ExportException
                     ) {
+                        val code = exportException.errorCode
+                        val codeName = exportException.errorCodeName
+                        val codecInfo = exportException.codecInfo
                         val msg = exportException.localizedMessage ?: "Unknown export error"
-                        Log.e(TAG, "Export failed: $msg", exportException)
-                        deliverError(msg)
+
+                        Log.e(
+                            TAG,
+                            "Export failed [Code: $code ($codeName), CodecInfo: $codecInfo]: $msg",
+                            exportException
+                        )
+                        deliverError("Export error [$codeName]: $msg")
                     }
                 }
 
-                val transformer = Transformer.Builder(context)
+                val transformer = Transformer.Builder(context.applicationContext)
+                    .setAssetLoaderFactory(assetLoaderFactory)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(listener)
