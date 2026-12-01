@@ -780,158 +780,124 @@ private fun queryMediaStoreByPath(context: Context, filePath: String): Uri? {
     }
 }
 
-private suspend fun saveVideoToPublicGallery(context: Context, sourceFile: File, displayName: String): Uri? = withContext(Dispatchers.IO) {
+private suspend fun saveVideoToPublicGallery(
+    context: Context,
+    sourceFile: File,
+    displayName: String
+): Uri? = withContext(Dispatchers.IO) {
+    if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+        android.util.Log.e("MainScreen", "Export file is missing or empty: ${sourceFile.absolutePath}")
+        return@withContext null
+    }
+
     val sourceLength = sourceFile.length()
-    if (!sourceFile.exists() || sourceLength <= 0L) {
-        android.util.Log.e("MainScreen", "saveVideoToPublicGallery: sourceFile does not exist or is empty.")
-        return@withContext null
+    val resolver = context.contentResolver
+    val safeName = displayName.substringAfterLast('/').ifBlank {
+        "SplitCam_${System.currentTimeMillis()}.mp4"
     }
 
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        // Android 8/9 (API 26-28): Runtime storage permission check
-        val writePermissionGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!writePermissionGranted) {
-            android.util.Log.e("MainScreen", "saveVideoToPublicGallery (<API29): WRITE_EXTERNAL_STORAGE permission denied.")
-            return@withContext null
-        }
-
-        try {
-            val publicMoviesDir = File(
-                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES),
-                "SplitCam"
-            ).apply { if (!exists()) mkdirs() }
-            val publicFile = File(publicMoviesDir, displayName)
-
-            val bytesCopied = sourceFile.inputStream().use { input ->
-                publicFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            if (bytesCopied != sourceLength || !publicFile.exists() || publicFile.length() != sourceLength) {
-                android.util.Log.e("MainScreen", "saveVideoToPublicGallery (<API29): bytesCopied ($bytesCopied) != sourceLength ($sourceLength).")
-                if (publicFile.exists()) publicFile.delete()
-                return@withContext null
-            }
-
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                put(MediaStore.MediaColumns.DATA, publicFile.absolutePath)
-            }
-
-            var resultUri: Uri? = null
-            try {
-                resultUri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
-            } catch (e: Exception) {
-                android.util.Log.e("MainScreen", "saveVideoToPublicGallery (<API29): insert failed: ${e.localizedMessage}")
-            }
-
-            if (resultUri == null) {
-                resultUri = scanMediaFileAsync(context, publicFile.absolutePath, "video/mp4")
-            }
-
-            if (resultUri == null) {
-                resultUri = queryMediaStoreByPath(context, publicFile.absolutePath)
-            }
-
-            // Verify final URI is a valid content:// URI that can be opened and has exact matching file size
-            if (resultUri != null && resultUri?.scheme == "content") {
-                val isValid = try {
-                    context.contentResolver.openFileDescriptor(resultUri!!, "r")?.use { pfd ->
-                        pfd.statSize == sourceLength
-                    } ?: false
-                } catch (_: Exception) { false }
-
-                if (isValid) {
-                    return@withContext resultUri
-                }
-            }
-
-            // Safe content:// URI fallback via FileProvider if file exists and byte length matches exactly
-            if (publicFile.exists() && publicFile.length() == sourceLength) {
-                return@withContext try {
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        publicFile
-                    )
-                } catch (_: Exception) {
-                    null
-                }
-            }
-
-            // Failure path: Clean up incomplete file if size mismatch
-            if (publicFile.exists()) publicFile.delete()
-            return@withContext null
-        } catch (e: Exception) {
-            android.util.Log.e("MainScreen", "saveVideoToPublicGallery (<API29) failed: ${e.localizedMessage}", e)
-            return@withContext null
-        }
-    }
-
-    // Android 10+ (API 29+) IS_PENDING Workflow
-    val contentValues = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/SplitCam/")
-        put(MediaStore.Video.Media.IS_PENDING, 1)
-    }
-
-    val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
-    if (uri == null) {
-        android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): MediaStore insert returned null.")
-        return@withContext null
-    }
-
-    var bytesCopied = 0L
+    var destinationUri: Uri? = null
     try {
-        val outputStream = context.contentResolver.openOutputStream(uri) ?: run {
-            android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): openOutputStream returned null.")
-            context.contentResolver.delete(uri, null, null)
-            return@withContext null
-        }
-
-        outputStream.use { output ->
-            sourceFile.inputStream().use { input ->
-                bytesCopied = input.copyTo(output)
-            }
-        }
-
-        if (bytesCopied != sourceLength) {
-            android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): bytesCopied ($bytesCopied) != sourceLength ($sourceLength).")
-            context.contentResolver.delete(uri, null, null)
-            return@withContext null
-        }
-
-        val updateValues = ContentValues().apply {
-            put(MediaStore.Video.Media.IS_PENDING, 0)
-        }
-        val updatedRows = context.contentResolver.update(uri, updateValues, null, null)
-        if (updatedRows <= 0) {
-            val isReadable = try {
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                    pfd.statSize > 0L
-                } ?: false
-            } catch (_: Exception) { false }
-
-            if (!isReadable) {
-                android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+): IS_PENDING update returned 0 rows and file unreadable.")
-                context.contentResolver.delete(uri, null, null)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                android.util.Log.e("MainScreen", "WRITE_EXTERNAL_STORAGE permission is required below Android 10.")
                 return@withContext null
             }
+
+            val directory = File(
+                android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_MOVIES
+                ),
+                "SplitCam"
+            )
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw java.io.IOException("Could not create Movies/SplitCam.")
+            }
+
+            var target = File(directory, safeName)
+            if (target.exists()) {
+                val base = safeName.removeSuffix(".mp4")
+                target = File(directory, "${base}_${System.currentTimeMillis()}.mp4")
+            }
+            sourceFile.inputStream().use { input ->
+                target.outputStream().buffered().use { output ->
+                    val copied = input.copyTo(output)
+                    output.flush()
+                    if (copied != sourceLength) throw java.io.IOException("Copied byte count did not match export size.")
+                }
+            }
+            if (!target.isFile || target.length() != sourceLength) {
+                target.delete()
+                throw java.io.IOException("Saved file size verification failed.")
+            }
+            val scanned = scanMediaFileAsync(context, target.absolutePath, "video/mp4")
+                ?: queryMediaStoreByPath(context, target.absolutePath)
+            if (scanned == null) {
+                android.util.Log.e("MainScreen", "Video copied to ${target.absolutePath}, but MediaStore indexing failed.")
+                return@withContext null
+            }
+            return@withContext scanned
         }
 
-        return@withContext uri
-    } catch (e: Exception) {
-        android.util.Log.e("MainScreen", "saveVideoToPublicGallery (API29+) failed: ${e.localizedMessage}", e)
-        try {
-            context.contentResolver.delete(uri, null, null)
-        } catch (_: Exception) {}
-        return@withContext null
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/SplitCam")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        destinationUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw java.io.IOException("MediaStore could not create the destination video.")
+
+        val output = resolver.openOutputStream(destinationUri!!, "w")
+            ?: throw java.io.IOException("MediaStore could not open the destination stream.")
+        output.use { stream ->
+            sourceFile.inputStream().buffered().use { input ->
+                val copied = input.copyTo(stream)
+                stream.flush()
+                if (copied != sourceLength) {
+                    throw java.io.IOException("Copied byte count $copied does not match source size $sourceLength.")
+                }
+            }
+        }
+
+        // Verify bytes while the item is still pending; never publish a partial file.
+        val pendingSize = resolver.openFileDescriptor(destinationUri!!, "r")?.use { it.statSize } ?: -1L
+        if (pendingSize != sourceLength) {
+            throw java.io.IOException("MediaStore file-size verification failed: expected $sourceLength, got $pendingSize.")
+        }
+
+        val published = ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }
+        val updated = resolver.update(destinationUri!!, published, null, null)
+        if (updated != 1) {
+            throw java.io.IOException("MediaStore could not publish the completed video (updated rows: $updated).")
+        }
+
+        // Confirm the item is visible and has the exact expected size after publication.
+        val verifiedSize = resolver.query(
+            destinationUri!!,
+            arrayOf(MediaStore.MediaColumns.SIZE),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else -1L
+        } ?: -1L
+        if (verifiedSize != sourceLength) {
+            throw java.io.IOException("Published video verification failed: expected $sourceLength, got $verifiedSize.")
+        }
+
+        destinationUri
+    } catch (error: Exception) {
+        android.util.Log.e("MainScreen", "Failed to save exported video to Movies/SplitCam.", error)
+        destinationUri?.let { uri ->
+            try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+        }
+        null
     }
 }
