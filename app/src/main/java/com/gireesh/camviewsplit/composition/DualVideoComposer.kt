@@ -19,6 +19,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.gireesh.camviewsplit.model.ContentScaleMode
 import com.gireesh.camviewsplit.model.DualVideoCompositionConfig
 import com.gireesh.camviewsplit.model.VideoSource
 import com.gireesh.camviewsplit.util.CompositionTransformEngine
@@ -199,7 +200,7 @@ class DualVideoComposer(
                     val topMediaItem = MediaItem.fromUri(topVideoUri)
                     val topEffectsList = mutableListOf<Effect>()
 
-                    val rawTopState = config.topState
+                    val rawTopState = config.topState.copy(contentScaleMode = ContentScaleMode.FILL)
                     val isTopCamera = rawTopState.source is VideoSource.LiveCameraFront ||
                         rawTopState.source is VideoSource.LiveCameraRear
                     // CameraX zoom is baked into the recorded camera file. Neutralize the
@@ -255,7 +256,7 @@ class DualVideoComposer(
                     val bottomMediaItem = bottomMediaItemBuilder.build()
                     val bottomEffectsList = mutableListOf<Effect>()
 
-                    val bottomState = config.bottomState
+                    val bottomState = config.bottomState.copy(contentScaleMode = ContentScaleMode.FILL)
                     val splitRatio = config.splitRatio.coerceIn(0.25f, 0.75f)
 
                     val bottomMatrixTransform = MatrixTransformation { _ ->
