@@ -34,6 +34,13 @@ data class SectionTransformResult(
     val composePanY: Float
 )
 
+data class ExportMatrixValues(
+    val scaleX: Float,
+    val scaleY: Float,
+    val translateX: Float,
+    val translateY: Float
+)
+
 object CompositionTransformEngine {
 
     /**
@@ -116,6 +123,60 @@ object CompositionTransformEngine {
     }
 
     /**
+     * Calculates the exact Matrix transformation values for Media3 Transformer / OpenGL NDC space.
+     */
+    fun calculateExportMatrixValues(
+        sectionState: VideoSectionState,
+        splitRatio: Float,
+        isTopSection: Boolean,
+        isSingleTopMode: Boolean = false,
+        sourceDimensions: SourceVideoDimensions,
+        outputWidthPx: Float = 1080f,
+        outputHeightPx: Float = 1920f,
+        sectionWidthFraction: Float = 1f
+    ): ExportMatrixValues {
+        if (isSingleTopMode && isTopSection) {
+            val transform = calculateTransform(
+                sectionState = sectionState,
+                sourceDimensions = sourceDimensions,
+                viewportWidthPx = outputWidthPx,
+                viewportHeightPx = outputHeightPx,
+                interactiveViewportWidthPx = outputWidthPx,
+                interactiveViewportHeightPx = outputHeightPx
+            )
+
+            return ExportMatrixValues(
+                scaleX = transform.scaleX,
+                scaleY = transform.scaleY,
+                translateX = transform.normPanX,
+                translateY = transform.normPanY
+            )
+        }
+
+        val topRatio = splitRatio.coerceIn(0.25f, 0.75f)
+        val sectionRatio = if (isTopSection) topRatio else (1.0f - topRatio)
+        val sectionHeightPx = outputHeightPx * sectionRatio
+
+        val widthFraction = if (isTopSection) 1f else sectionWidthFraction.coerceIn(0.20f, 1f)
+        val sectionWidthPx = outputWidthPx * widthFraction
+        val transform = calculateTransform(
+            sectionState = sectionState,
+            sourceDimensions = sourceDimensions,
+            viewportWidthPx = sectionWidthPx,
+            viewportHeightPx = sectionHeightPx
+        )
+
+        val safeScaleX = (transform.scaleX * widthFraction).takeIf { it.isFinite() }?.coerceIn(0.1f, 10.0f) ?: 1.0f
+        val safeScaleY = (transform.scaleY * sectionRatio).takeIf { it.isFinite() }?.coerceIn(0.1f, 10.0f) ?: sectionRatio
+        val sectionCenterY = if (isTopSection) 1.0f - topRatio else -topRatio
+        val safeTranslateX = (transform.normPanX * widthFraction).takeIf { it.isFinite() }?.coerceIn(-2.0f, 2.0f) ?: 0f
+        val safeTranslateY = (sectionCenterY + transform.normPanY * sectionRatio)
+            .takeIf { it.isFinite() }?.coerceIn(-2.0f, 2.0f) ?: sectionCenterY
+
+        return ExportMatrixValues(safeScaleX, safeScaleY, safeTranslateX, safeTranslateY)
+    }
+
+    /**
      * Calculates the exact Matrix transformation for Media3 Transformer / OpenGL NDC space.
      * Uses the original top split ratio [splitRatio] for exact vertical positioning of both sections.
      * When [isSingleTopMode] is true, top video expands to fill 100% of full output canvas.
@@ -130,53 +191,19 @@ object CompositionTransformEngine {
         outputHeightPx: Float = 1920f,
         sectionWidthFraction: Float = 1f
     ): Matrix {
-        val matrix = Matrix()
-
-        if (isSingleTopMode && isTopSection) {
-            val transform = calculateTransform(
-                sectionState = sectionState,
-                sourceDimensions = sourceDimensions,
-                viewportWidthPx = outputWidthPx,
-                viewportHeightPx = outputHeightPx,
-                interactiveViewportWidthPx = outputWidthPx,
-                interactiveViewportHeightPx = outputHeightPx
-            )
-
-            matrix.postScale(transform.scaleX, transform.scaleY)
-            matrix.postTranslate(transform.normPanX, transform.normPanY)
-            return matrix
-        }
-
-        val topRatio = splitRatio.coerceIn(0.25f, 0.75f)
-        val sectionRatio = if (isTopSection) topRatio else (1.0f - topRatio)
-        val sectionHeightPx = outputHeightPx * sectionRatio
-
-        val widthFraction = if (isTopSection) 1f else sectionWidthFraction.coerceIn(0.20f, 1f)
-        val sectionWidthPx = outputWidthPx * widthFraction
-        val transform = calculateTransform(
+        val vals = calculateExportMatrixValues(
             sectionState = sectionState,
+            splitRatio = splitRatio,
+            isTopSection = isTopSection,
+            isSingleTopMode = isSingleTopMode,
             sourceDimensions = sourceDimensions,
-            viewportWidthPx = sectionWidthPx,
-            viewportHeightPx = sectionHeightPx,
-            interactiveViewportWidthPx = sectionWidthPx,
-            interactiveViewportHeightPx = sectionHeightPx
+            outputWidthPx = outputWidthPx,
+            outputHeightPx = outputHeightPx,
+            sectionWidthFraction = sectionWidthFraction
         )
-
-        // Keep the bottom video centered and honor the user's width adjustment.
-        val safeScaleX = if ((transform.scaleX * widthFraction).isFinite()) (transform.scaleX * widthFraction).coerceIn(0.1f, 10.0f) else 1.0f
-        val safeScaleY = if ((transform.scaleY * sectionRatio).isFinite()) (transform.scaleY * sectionRatio).coerceIn(0.1f, 10.0f) else 1.0f
-
-        val translateNDC_Y = if (isTopSection) {
-            (1.0f - topRatio) + transform.normPanY
-        } else {
-            -topRatio + transform.normPanY
-        }
-
-        val safeTranslateX = if ((transform.normPanX * widthFraction).isFinite()) (transform.normPanX * widthFraction).coerceIn(-2.0f, 2.0f) else 0f
-        val safeTranslateY = if (translateNDC_Y.isFinite()) translateNDC_Y.coerceIn(-2.0f, 2.0f) else 0f
-
-        matrix.postScale(safeScaleX, safeScaleY)
-        matrix.postTranslate(safeTranslateX, safeTranslateY)
+        val matrix = Matrix()
+        matrix.setScale(vals.scaleX, vals.scaleY)
+        matrix.postTranslate(vals.translateX, vals.translateY)
         return matrix
     }
 }
