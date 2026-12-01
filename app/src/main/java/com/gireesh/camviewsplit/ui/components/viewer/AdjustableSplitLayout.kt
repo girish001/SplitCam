@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,8 +37,11 @@ fun AdjustableSplitLayout(
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val density = LocalDensity.current
-            val dividerHeightPx = with(density) { 18.dp.toPx() }
+            val dividerHeightPx = with(density) { 48.dp.toPx() }
             val contentHeightPx = (constraints.maxHeight.toFloat() - dividerHeightPx).coerceAtLeast(1f)
+
+            val latestSplitRatio = rememberUpdatedState(splitRatio)
+            val latestOnSplitRatioChange = rememberUpdatedState(onSplitRatioChange)
 
             Column(modifier = Modifier.fillMaxSize()) {
                 // TOP SECTION
@@ -49,20 +53,20 @@ fun AdjustableSplitLayout(
                     topContent()
                 }
 
-                // DRAGGABLE DIVIDER HANDLE (Tap to Reset to 50:50)
+                // 48dp draggable divider touch target.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(18.dp)
+                        .height(48.dp)
                         .background(if (isRecording) RecRed.copy(alpha = 0.3f) else CyanPrimary.copy(alpha = 0.2f))
-                        .pointerInput(contentHeightPx, isRecording, splitRatio) {
+                        .pointerInput(contentHeightPx, isRecording) {
                             if (!isRecording) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
                                     if (contentHeightPx > 0f) {
                                         val deltaRatio = dragAmount.y / contentHeightPx
-                                        val newRatio = (splitRatio + deltaRatio).coerceIn(0.25f, 0.75f)
-                                        onSplitRatioChange(newRatio)
+                                        val newRatio = (latestSplitRatio.value + deltaRatio).coerceIn(0.25f, 0.75f)
+                                        latestOnSplitRatioChange.value(newRatio)
                                     }
                                 }
                             }
@@ -76,7 +80,7 @@ fun AdjustableSplitLayout(
                     Box(
                         modifier = Modifier
                             .height(6.dp)
-                            .fillMaxWidth(0.15f)
+                            .fillMaxWidth(0.18f)
                             .background(if (isRecording) RecRed else CyanPrimary, CircleShape)
                     )
                 }
