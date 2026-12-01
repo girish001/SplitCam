@@ -82,7 +82,7 @@ fun LocalVideoPlayer(
         if (uri == null) null else createSplitCamPlayer(context).apply {
             setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_ONE
-            volume = if (isMuted || isRecording) 0f else 1f
+            volume = if (isMuted) 0f else 1f
             prepare()
             playWhenReady = true
         }
@@ -97,13 +97,11 @@ fun LocalVideoPlayer(
         else SourceVideoDimensions(isValid = false)
     }
 
-    // The lower source must remain in motion while CameraX records the upper source.
+    // The lower source must remain in motion with audio enabled while CameraX records.
     LaunchedEffect(exoPlayer, isRecording, isMuted) {
         exoPlayer?.let { player ->
-            player.volume = if (isRecording || isMuted) 0f else 1f
+            player.volume = if (isMuted) 0f else 1f
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
-            // Start the lower clip from its first frame when recording begins so
-            // the exported composition (which also starts at zero) stays in sync.
             if (isRecording) player.seekTo(0L)
             player.playWhenReady = true
             player.play()

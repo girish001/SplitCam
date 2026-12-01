@@ -120,7 +120,9 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Composable
-fun MainScreen() {
+fun MainScreen(
+    onNavigateBack: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
